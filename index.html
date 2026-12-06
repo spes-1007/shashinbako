@@ -1,0 +1,1978 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-title" content="写真箱">
+<meta name="theme-color" content="#111111">
+<title>写真箱</title>
+<style>
+  :root {
+    --bg: #111;
+    --panel: #1c1c1e;
+    --panel2: #2c2c2e;
+    --text: #f2f2f2;
+    --sub: #a0a0a5;
+    --accent: #3b8bff;
+    --danger: #ff5a52;
+    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif; font-size: 16px; }
+  button { font: inherit; color: inherit; background: var(--panel2); border: 0; border-radius: 10px;
+    padding: 10px 14px; cursor: pointer; }
+  button.primary { background: var(--accent); color: #fff; font-weight: 600; }
+  button.danger { background: transparent; color: var(--danger); }
+  button.plain { background: transparent; color: var(--accent); padding: 8px 6px; }
+  button:disabled { opacity: .4; }
+  input[type=text], input[type=number] { font: inherit; color: var(--text); background: var(--panel2);
+    border: 0; border-radius: 10px; padding: 10px 12px; width: 100%; font-size: 16px; }
+  .hidden { display: none !important; }
+
+  /* 初期設定・ログイン画面 */
+  .screen { min-height: 100vh; padding: calc(32px + var(--safe-top)) 20px 40px; max-width: 560px; margin: 0 auto; }
+  .screen h1 { font-size: 24px; margin: 0 0 16px; }
+  .screen p { color: var(--sub); line-height: 1.7; }
+  .screen .box { background: var(--panel); border-radius: 14px; padding: 16px; margin: 16px 0; }
+  .screen label { display: block; margin-bottom: 8px; color: var(--sub); font-size: 14px; }
+  .uri { word-break: break-all; font-family: ui-monospace, Menlo, monospace; font-size: 14px;
+    background: var(--panel2); padding: 10px; border-radius: 8px; margin: 8px 0; user-select: all; -webkit-user-select: all; }
+  .msg { color: var(--danger); white-space: pre-wrap; line-height: 1.6; }
+
+  /* 一覧画面 */
+  header { position: sticky; top: 0; z-index: 10; background: rgba(17,17,17,.94);
+    -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+    padding: calc(8px + var(--safe-top)) 12px 8px; }
+  .toprow { display: flex; align-items: center; gap: 6px; }
+  .toprow h1 { font-size: 22px; margin: 0; flex: 1; }
+  .toprow button { padding: 8px 12px; }
+  .searchrow { margin-top: 8px; }
+  .chips { display: flex; gap: 8px; overflow-x: auto; padding: 8px 0 2px; scrollbar-width: none; }
+  .chips::-webkit-scrollbar { display: none; }
+  .chip { flex: none; padding: 6px 12px; border-radius: 999px; background: var(--panel2); font-size: 14px; }
+  .chip.on { background: var(--accent); color: #fff; }
+  #status { padding: 6px 12px; color: var(--sub); font-size: 14px; min-height: 28px; white-space: pre-wrap; }
+  #status.err { color: var(--danger); }
+  #syncLine { padding: 0 12px 6px; color: var(--sub); font-size: 13px; }
+  #syncLine:empty { display: none; }
+  body.offline #addBtn { opacity: .4; }
+  #grid { display: grid; grid-template-columns: repeat(var(--cols, 3), 1fr); gap: 2px;
+    padding-bottom: calc(90px + var(--safe-bottom));
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  .tile.folder { display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 4px; padding: 6px; background: var(--panel2); }
+  .tile.folder .ficon { font-size: clamp(18px, calc(40vw / var(--cols, 3)), 52px); line-height: 1; }
+  .tile.folder .fname { font-size: clamp(10px, calc(13vw / var(--cols, 3)), 14px); text-align: center;
+    width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  body.selecting .tile.folder { opacity: .35; }
+  #backBtn { padding: 8px 10px 8px 2px; font-size: 22px; line-height: 1; }
+  .colrow { display: flex; align-items: center; gap: 10px; margin: 10px 0; }
+  .colrow .label { flex: 1; }
+  .colrow .val { min-width: 2.5em; text-align: center; font-size: 18px; font-weight: 600; }
+  .colrow button { width: 48px; font-size: 20px; padding: 8px 0; }
+  .tile { position: relative; aspect-ratio: 1 / 1; background: var(--panel); overflow: hidden; cursor: pointer; }
+  .tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .tile .noimg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    color: var(--sub); font-size: 12px; padding: 4px; text-align: center; word-break: break-all; }
+  .tile .check { position: absolute; right: 6px; bottom: 6px; width: 24px; height: 24px; border-radius: 50%;
+    border: 2px solid #fff; background: rgba(0,0,0,.25); display: none; align-items: center; justify-content: center;
+    font-size: 13px; font-weight: 700; color: #fff; }
+  body.selecting .tile .check { display: flex; }
+  .tile.sel .check { background: var(--accent); }
+  .tile.sel img { opacity: .7; }
+  .empty { grid-column: 1 / -1; text-align: center; color: var(--sub); padding: 60px 20px; line-height: 1.8; }
+
+  /* 選択中の下のバー */
+  #selbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; background: rgba(28,28,30,.97);
+    padding: 10px 12px calc(10px + var(--safe-bottom)); display: none; gap: 8px; align-items: center; flex-wrap: wrap; }
+  body.selecting #selbar { display: flex; }
+  #selbar .count { flex: 1 0 100%; color: var(--sub); font-size: 14px; }
+  #selbar button { flex: 1 0 calc((100% - 16px) / 3); min-width: 0; white-space: nowrap; padding: 10px 4px; font-size: 15px; }
+  #selbar button.danger { background: var(--panel2); }
+
+  /* 大きく見る画面 */
+  #viewer { position: fixed; inset: 0; z-index: 40; background: #000; }
+  #viewer .vtop { position: absolute; top: 0; left: 0; right: 0; z-index: 2; display: flex; align-items: center; gap: 8px;
+    padding: calc(8px + var(--safe-top)) 12px 18px; background: linear-gradient(rgba(0,0,0,.65), rgba(0,0,0,0)); transition: opacity .2s; }
+  #viewer .vname { flex: 1; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 1px 3px #000; }
+  #viewer .vimgwrap { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; touch-action: pan-y; }
+  #viewer img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  #viewer .vnav { position: absolute; top: 50%; transform: translateY(-50%); z-index: 2; background: rgba(0,0,0,.35);
+    border-radius: 50%; width: 44px; height: 44px; padding: 0; font-size: 20px; transition: opacity .2s; }
+  #viewer .vprev { left: 8px; } #viewer .vnext { right: 8px; }
+  #viewer .vbottom { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; padding: 18px 12px calc(12px + var(--safe-bottom));
+    color: #ddd; font-size: 14px; text-shadow: 0 1px 3px #000; background: linear-gradient(rgba(0,0,0,0), rgba(0,0,0,.65)); transition: opacity .2s; }
+  /* 写真をタップすると、上下の文字やボタンを消して写真だけにする */
+  #viewer.uioff .vtop, #viewer.uioff .vbottom, #viewer.uioff .vnav { opacity: 0; pointer-events: none; }
+  #viewer .vloading { position: absolute; color: var(--sub); font-size: 14px; }
+
+  /* 下から出てくる操作パネル */
+  .sheetbg { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.55); display: flex; align-items: flex-end; justify-content: center; }
+  .sheet { background: var(--panel); width: 100%; max-width: 560px; border-radius: 16px 16px 0 0;
+    padding: 16px 16px calc(16px + var(--safe-bottom)); max-height: 88vh; overflow-y: auto; }
+  .sheet h2 { font-size: 18px; margin: 0 0 12px; }
+  .sheet .row { display: flex; gap: 8px; margin: 10px 0; align-items: center; }
+  .sheet .row > * { flex: 1; }
+  .sheet .note { color: var(--sub); font-size: 13px; line-height: 1.6; }
+  .sheet .actions { display: flex; gap: 8px; margin-top: 14px; }
+  .sheet .actions button { flex: 1; }
+  .preview { background: var(--panel2); border-radius: 10px; padding: 10px; font-size: 13px; line-height: 1.7;
+    word-break: break-all; margin-top: 8px; }
+  .taglist { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
+  .tagitem { display: flex; align-items: center; gap: 10px; background: var(--panel2); border-radius: 10px; padding: 10px 12px; cursor: pointer; }
+  .tagitem .box { width: 22px; height: 22px; border-radius: 6px; border: 2px solid var(--sub); flex: none;
+    display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 700; }
+  .tagitem.all .box { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .tagitem.some .box { border-color: var(--accent); color: var(--accent); }
+  .tagitem .name { flex: 1; }
+  .tagitem .state { color: var(--sub); font-size: 12px; }
+</style>
+</head>
+<body>
+
+<!-- 初期設定:ドロップボックスのアプリキーを入れる -->
+<div id="setupScreen" class="screen hidden">
+  <h1>写真箱の初期設定</h1>
+  <p>ドロップボックスで登録したアプリの「アプリキー」を貼り付けてください。</p>
+  <div class="box">
+    <label for="appKeyInput">アプリキー</label>
+    <input type="text" id="appKeyInput" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <div class="actions" style="margin-top:12px"><button class="primary" id="saveKeyBtn" style="width:100%">保存して次へ</button></div>
+    <div class="msg" id="setupMsg"></div>
+  </div>
+  <div class="box">
+    <label>ドロップボックスの登録画面の「リダイレクト先」に入れる文字</label>
+    <div class="uri" id="setupUri"></div>
+    <button id="copyUriBtn">この文字をコピー</button>
+  </div>
+</div>
+
+<!-- ログイン -->
+<div id="loginScreen" class="screen hidden">
+  <h1>写真箱</h1>
+  <p>ドロップボックスにつなぐと、写真の一覧が表示されます。<br>
+     このアプリが触れるのは、ドロップボックスの「アプリ」フォルダの中にある、このアプリ専用のフォルダだけです。</p>
+  <button class="primary" id="loginBtn" style="width:100%">ドロップボックスにつなぐ</button>
+  <div class="msg" id="loginMsg" style="margin-top:12px"></div>
+  <p style="margin-top:28px"><button class="plain" id="resetKeyBtn">アプリキーを入れ直す</button></p>
+</div>
+
+<!-- 一覧 -->
+<div id="mainScreen" class="hidden">
+  <header>
+    <div class="toprow">
+      <button class="plain hidden" id="backBtn" aria-label="戻る">‹</button>
+      <h1 id="titleText">写真箱</h1>
+      <button id="addBtn" aria-label="写真を追加">＋ 追加</button>
+      <button id="selectBtn">選択</button>
+      <button id="settingsBtn" aria-label="設定">⚙</button>
+    </div>
+    <div class="searchrow"><input type="text" id="searchInput" placeholder="名前でさがす" autocomplete="off"></div>
+    <div class="chips" id="chips"></div>
+  </header>
+  <div id="status"></div>
+  <div id="syncLine"></div>
+  <div id="grid"></div>
+  <div id="selbar">
+    <div class="count" id="selCount">0枚選択中</div>
+    <button id="renameBtn">名前を変える</button>
+    <button id="tagBtn">タグ</button>
+    <button id="moveBtn">移動</button>
+    <button class="danger" id="delBtn">削除</button>
+    <button id="selAllBtn">全部選ぶ</button>
+    <button id="selCancelBtn">やめる</button>
+  </div>
+</div>
+
+<!-- 大きく見る -->
+<div id="viewer" class="hidden">
+  <div class="vtop">
+    <button id="vClose">閉じる</button>
+    <div class="vname" id="vName"></div>
+  </div>
+  <div class="vimgwrap" id="vWrap">
+    <div class="vloading" id="vLoading">読み込み中…</div>
+    <img id="vImg" alt="">
+    <button class="vnav vprev" id="vPrev" aria-label="前の写真">‹</button>
+    <button class="vnav vnext" id="vNext" aria-label="次の写真">›</button>
+  </div>
+  <div class="vbottom" id="vTags"></div>
+</div>
+
+<!-- 名前をまとめて変える -->
+<div id="renameSheet" class="sheetbg hidden">
+  <div class="sheet">
+    <h2>名前をまとめて変える</h2>
+    <div class="note" id="renameCountNote"></div>
+    <div class="row"><input type="text" id="renameBase" placeholder="名前(例:釣り)" autocomplete="off"></div>
+    <div class="row">
+      <label class="note" for="renameStart" style="flex:none">番号のはじまり</label>
+      <input type="number" id="renameStart" value="1" min="0" inputmode="numeric">
+    </div>
+    <div class="note">選んだ順に「名前_001」のように番号が付きます。拡張子(.jpg など)はそのまま残ります。</div>
+    <div class="preview" id="renamePreview"></div>
+    <div class="msg" id="renameMsg"></div>
+    <div class="actions">
+      <button id="renameCancel">やめる</button>
+      <button class="primary" id="renameOk">変える</button>
+    </div>
+  </div>
+</div>
+
+<!-- タグ -->
+<div id="tagSheet" class="sheetbg hidden">
+  <div class="sheet">
+    <h2>タグ</h2>
+    <div class="note" id="tagCountNote"></div>
+    <div class="taglist" id="tagList"></div>
+    <div class="row">
+      <input type="text" id="newTagInput" placeholder="新しいタグ(例:ネタ)" autocomplete="off">
+      <button id="newTagBtn" style="flex:none">追加</button>
+    </div>
+    <div class="note">四角をタップすると、選んだ写真みんなに付けたり外したりできます。「一部」は、選んだ中の何枚かにだけ付いている印です。</div>
+    <div class="msg" id="tagMsg"></div>
+    <div class="actions">
+      <button id="tagCancel">やめる</button>
+      <button class="primary" id="tagOk">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 設定 -->
+<div id="settingsSheet" class="sheetbg hidden">
+  <div class="sheet">
+    <h2>設定</h2>
+    <div class="colrow">
+      <div class="label">写真の列の数</div>
+      <button id="colMinus" aria-label="列を減らす">－</button>
+      <div class="val" id="colVal">3</div>
+      <button id="colPlus" aria-label="列を増やす">＋</button>
+    </div>
+    <div class="note">この端末だけの設定です。</div>
+    <div class="colrow" style="margin-top:16px">
+      <div class="label">この端末に写真の写しを持つ</div>
+      <button id="localToggle" style="width:auto;padding:8px 14px;font-size:15px">オフ</button>
+    </div>
+    <div class="note" id="localInfo"></div>
+    <div class="actions"><button class="danger" id="localClearBtn">この端末の写しを消す</button></div>
+    <div class="note">写しを持つと、電波がなくても見られて、開くのも速くなります。ホーム画面の写真箱で使ってください(Safariで開いたほうとは、別にしまわれます)。消しても、ドロップボックスの写真は消えません。</div>
+    <div class="note" style="margin-top:16px">ドロップボックスの登録画面の「リダイレクト先」に入れる文字</div>
+    <div class="uri" id="settingsUri"></div>
+    <div class="actions">
+      <button id="reloadBtn">一覧を読み込み直す</button>
+    </div>
+    <div class="actions">
+      <button class="danger" id="logoutBtn">この端末でドロップボックスとの接続を切る</button>
+    </div>
+    <div class="note">接続を切っても、ドロップボックスの写真やタグは消えません。</div>
+    <div class="actions"><button id="settingsClose">閉じる</button></div>
+  </div>
+</div>
+
+<!-- 追加 -->
+<div id="addSheet" class="sheetbg hidden">
+  <div class="sheet">
+    <h2>追加</h2>
+    <div class="actions"><button class="primary" id="addPhotoBtn">写真を取り込む</button></div>
+    <div class="actions"><button id="addFolderBtn">新しいフォルダを作る</button></div>
+    <div class="actions"><button id="addCancel">やめる</button></div>
+  </div>
+</div>
+
+<!-- フォルダを作る -->
+<div id="folderSheet" class="sheetbg hidden">
+  <div class="sheet">
+    <h2>新しいフォルダ</h2>
+    <div class="row"><input type="text" id="folderName" placeholder="フォルダの名前(例:家族)" autocomplete="off"></div>
+    <div class="note">ドロップボックスの写真箱のフォルダの中に、本物のフォルダができます。</div>
+    <div class="msg" id="folderMsg"></div>
+    <div class="actions">
+      <button id="folderCancel">やめる</button>
+      <button class="primary" id="folderOk">作る</button>
+    </div>
+  </div>
+</div>
+
+<!-- 移動 -->
+<div id="moveSheet" class="sheetbg hidden">
+  <div class="sheet">
+    <h2>移動</h2>
+    <div class="note" id="moveCountNote"></div>
+    <div class="taglist" id="moveList"></div>
+    <div class="note">移動先に同じ名前の写真があったときは、名前のうしろに番号が付きます。タグはそのまま付いていきます。</div>
+    <div class="msg" id="moveMsg"></div>
+    <div class="actions"><button id="moveCancel">やめる</button></div>
+  </div>
+</div>
+
+<!-- 削除 -->
+<div id="delSheet" class="sheetbg hidden">
+  <div class="sheet">
+    <h2>削除</h2>
+    <div class="note" id="delCountNote" style="font-size:15px;color:var(--text)"></div>
+    <div class="preview" id="delPreview"></div>
+    <div class="note" style="margin-top:10px">消した写真は、ドロップボックスの「削除したファイル」に移ります。無料のプランなら30日のあいだは、そこから元に戻せます。写真に付けたタグは戻りません。</div>
+    <div class="msg" id="delMsg"></div>
+    <div class="actions">
+      <button id="delCancel">やめる</button>
+      <button class="primary" id="delOk" style="background:var(--danger)">削除する</button>
+    </div>
+  </div>
+</div>
+
+<input type="file" id="picker" accept="image/*" multiple class="hidden">
+
+<script>
+'use strict';
+
+// ===== 定数 =====
+const API = 'https://api.dropboxapi.com/2/';
+const CONTENT = 'https://content.dropboxapi.com/2/';
+const TOKEN_URL = 'https://api.dropboxapi.com/oauth2/token';
+const AUTH_URL = 'https://www.dropbox.com/oauth2/authorize';
+const TAGS_PATH = '/_写真箱_タグ.json';
+const IMAGE_EXT = ['jpg', 'jpeg', 'png', 'gif', 'heic', 'heif', 'webp', 'bmp', 'tif', 'tiff'];
+const BAD_CHARS = /[\\/:*?"<>|\u0000-\u001f]/;
+
+// ===== 保存領域(使えない環境でも落ちないように包む) =====
+const store = {
+  get(k) { try { return localStorage.getItem('photobox_' + k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem('photobox_' + k, v); } catch (e) {} },
+  del(k) { try { localStorage.removeItem('photobox_' + k); } catch (e) {} },
+};
+
+// ===== 状態 =====
+let files = [];            // 写真ファイルの情報(ドロップボックスのメタデータ)
+let allNamesLower = new Set(); // フォルダ内の全ての名前(小文字)
+let tagsData = { version: 1, tags: {} }; // ファイルID → タグ配列
+let tagsBroken = false;    // タグファイルが読めなかったとき、上書きして壊さないための印
+let filterTag = null;      // null=すべて, '\u0000none'=タグなし, それ以外=タグ名
+let searchText = '';
+let selecting = false;
+let selOrder = [];         // 選んだ順のファイルID
+let shown = [];            // 今表示しているファイル
+let busy = false;
+let curPath = '';          // 今見ているフォルダ(''=いちばん上)
+let curName = '';
+let folders = [];          // 今のフォルダの中のフォルダ
+
+const $ = (id) => document.getElementById(id);
+
+class AuthError extends Error {}
+
+// ===== 共通の小さな道具 =====
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function extOf(name) {
+  const i = name.lastIndexOf('.');
+  return i > 0 ? name.slice(i) : '';
+}
+function isImage(name) {
+  return IMAGE_EXT.includes(extOf(name).slice(1).toLowerCase());
+}
+function pad(n, width) {
+  const s = String(n);
+  return s.length >= width ? s : '0'.repeat(width - s.length) + s;
+}
+// ドロップボックスの見出し(ヘッダー)に日本語を入れるための変換
+function argHeader(obj) {
+  return JSON.stringify(obj).replace(/[\u007f-￿]/g,
+    (c) => '\\u' + ('000' + c.charCodeAt(0).toString(16)).slice(-4));
+}
+function b64url(bytes) {
+  let s = '';
+  bytes.forEach((b) => { s += String.fromCharCode(b); });
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function randStr(n) {
+  const a = new Uint8Array(n);
+  crypto.getRandomValues(a);
+  return b64url(a);
+}
+async function sha256b64url(s) {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+  return b64url(new Uint8Array(d));
+}
+function redirectUri() {
+  return location.origin + location.pathname;
+}
+function appKey() {
+  return (store.get('appkey') || '').trim();
+}
+function setStatus(text, isErr) {
+  const el = $('status');
+  el.textContent = text || '';
+  el.classList.toggle('err', !!isErr);
+}
+function errText(e) {
+  if (e instanceof AuthError) return 'ドロップボックスとの接続が切れました。もう一度つないでください。';
+  if (e && e.userMessage) return e.userMessage;
+  if (e && e.status) return 'ドロップボックスでエラーが起きました(' + e.status + ')。\n' + (e.summary || '');
+  if (e && e.name === 'TypeError') return '通信できませんでした。電波の状態を確かめてください。';
+  return (e && e.message) || '原因のわからないエラーが起きました。';
+}
+
+// ===== ログイン(PKCE方式。秘密の鍵をページに置かずに済む) =====
+async function startLogin() {
+  const verifier = randStr(48);
+  const state = randStr(16);
+  store.set('verifier', verifier);
+  store.set('state', state);
+  const challenge = await sha256b64url(verifier);
+  const p = new URLSearchParams({
+    client_id: appKey(),
+    response_type: 'code',
+    code_challenge: challenge,
+    code_challenge_method: 'S256',
+    token_access_type: 'offline',
+    redirect_uri: redirectUri(),
+    state: state,
+  });
+  location.href = AUTH_URL + '?' + p.toString();
+}
+
+async function finishLogin(code, state) {
+  if (!state || state !== store.get('state')) {
+    const e = new Error();
+    e.userMessage = 'ログインの確認に失敗しました。もう一度「つなぐ」を押してください。';
+    throw e;
+  }
+  const body = new URLSearchParams({
+    code: code,
+    grant_type: 'authorization_code',
+    code_verifier: store.get('verifier') || '',
+    client_id: appKey(),
+    redirect_uri: redirectUri(),
+  });
+  const r = await fetch(TOKEN_URL, { method: 'POST', body: body });
+  if (!r.ok) {
+    const e = new Error();
+    e.userMessage = 'ログインに失敗しました(' + r.status + ')。アプリキーとリダイレクト先が合っているか確かめてください。\n' + (await r.text());
+    throw e;
+  }
+  saveTokens(await r.json());
+  store.del('verifier');
+  store.del('state');
+}
+
+function saveTokens(j) {
+  store.set('access', j.access_token);
+  store.set('exp', String(Date.now() + ((j.expires_in || 14400) - 120) * 1000));
+  if (j.refresh_token) store.set('refresh', j.refresh_token);
+}
+
+function clearTokens() {
+  store.del('access'); store.del('exp'); store.del('refresh');
+}
+
+let refreshing = null;
+async function refreshToken() {
+  if (refreshing) return refreshing;
+  refreshing = (async () => {
+    const rt = store.get('refresh');
+    if (!rt) throw new AuthError();
+    const r = await fetch(TOKEN_URL, {
+      method: 'POST',
+      body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: rt, client_id: appKey() }),
+    });
+    if (!r.ok) {
+      if (r.status === 400 || r.status === 401) { clearTokens(); throw new AuthError(); }
+      const e = new Error(); e.status = r.status; e.summary = await r.text(); throw e;
+    }
+    saveTokens(await r.json());
+  })();
+  try { await refreshing; } finally { refreshing = null; }
+}
+
+async function getToken() {
+  const exp = Number(store.get('exp') || 0);
+  if (!store.get('access') || Date.now() > exp) await refreshToken();
+  return store.get('access');
+}
+
+// ===== ドロップボックスへの問い合わせ =====
+// kind: 'api'(情報のやりとり) か 'content'(ファイルの中身のやりとり)
+async function dbx(kind, endpoint, opts, tries) {
+  opts = opts || {};
+  tries = tries || 0;
+  const token = await getToken();
+  const headers = { Authorization: 'Bearer ' + token };
+  let body;
+  if (kind === 'api') {
+    headers['Content-Type'] = 'application/json';
+    body = JSON.stringify(opts.json === undefined ? null : opts.json);
+  } else {
+    if (opts.arg) headers['Dropbox-API-Arg'] = argHeader(opts.arg);
+    if (opts.body !== undefined) {
+      headers['Content-Type'] = 'application/octet-stream';
+      body = opts.body;
+    } else if (opts.json !== undefined) {
+      headers['Content-Type'] = 'application/json';
+      body = JSON.stringify(opts.json);
+    }
+  }
+  const r = await fetch((kind === 'api' ? API : CONTENT) + endpoint, { method: 'POST', headers: headers, body: body });
+  if (r.status === 401 && tries < 1) {
+    store.del('access');
+    return dbx(kind, endpoint, opts, tries + 1);
+  }
+  if (r.status === 401) throw new AuthError();
+  if ((r.status === 429 || r.status === 503) && tries < 5) {
+    const wait = Number(r.headers.get('Retry-After')) || (2 + tries * 2);
+    await sleep(wait * 1000);
+    return dbx(kind, endpoint, opts, tries + 1);
+  }
+  if (!r.ok) {
+    const txt = await r.text();
+    let j = null;
+    try { j = JSON.parse(txt); } catch (e) {}
+    const e = new Error('dropbox ' + r.status);
+    e.status = r.status;
+    e.summary = (j && j.error_summary) || txt;
+    throw e;
+  }
+  if (opts.raw) return r;
+  return r.json();
+}
+
+// ===== 一覧とタグの読み込み =====
+async function listAll(path) {
+  let res = await dbx('api', 'files/list_folder', { json: { path: path || '', recursive: false, limit: 2000 } });
+  let entries = res.entries;
+  while (res.has_more) {
+    res = await dbx('api', 'files/list_folder/continue', { json: { cursor: res.cursor } });
+    entries = entries.concat(res.entries);
+  }
+  return entries;
+}
+
+async function loadTags() {
+  tagsBroken = false;
+  try {
+    const r = await dbx('content', 'files/download', { arg: { path: TAGS_PATH }, raw: true });
+    const txt = await r.text();
+    let j;
+    try { j = JSON.parse(txt); } catch (e) { j = null; }
+    if (!j || typeof j !== 'object' || typeof j.tags !== 'object' || j.tags === null) {
+      tagsBroken = true;
+      tagsData = { version: 1, tags: {} };
+      return;
+    }
+    const clean = {};
+    for (const id of Object.keys(j.tags)) {
+      const arr = Array.isArray(j.tags[id]) ? j.tags[id].filter((t) => typeof t === 'string' && t) : [];
+      if (arr.length) clean[id] = Array.from(new Set(arr));
+    }
+    tagsData = { version: 1, tags: clean };
+  } catch (e) {
+    if (e.status === 409 && /not_found/.test(e.summary || '')) {
+      tagsData = { version: 1, tags: {} };
+    } else {
+      throw e;
+    }
+  }
+}
+
+async function saveTags() {
+  if (tagsBroken) {
+    const e = new Error();
+    e.userMessage = 'タグの記録ファイルが読めない状態なので、壊さないように保存を止めました。';
+    throw e;
+  }
+  const out = { version: 1, tags: {} };
+  for (const id of Object.keys(tagsData.tags)) {
+    if (tagsData.tags[id] && tagsData.tags[id].length) out.tags[id] = tagsData.tags[id];
+  }
+  const blob = new Blob([JSON.stringify(out, null, 1)], { type: 'application/octet-stream' });
+  await dbx('content', 'files/upload', { arg: { path: TAGS_PATH, mode: 'overwrite', mute: true }, body: blob });
+}
+
+function tagsOf(id) {
+  return tagsData.tags[id] || [];
+}
+function allTags() {
+  const set = new Set();
+  for (const id of Object.keys(tagsData.tags)) tagsData.tags[id].forEach((t) => set.add(t));
+  return Array.from(set).sort((a, b) => a.localeCompare(b, 'ja'));
+}
+
+async function reload() {
+  if (busy) return;
+  busy = true;
+  setStatus('読み込み中…');
+  try {
+    const [entries] = await Promise.all([listAll(curPath), loadTags()]);
+    setOffline(false);
+    applyEntries(entries);
+    setStatus(tagsBroken ? 'タグの記録ファイルが読めませんでした。タグの保存は止めています。' : '', tagsBroken);
+    render();
+    saveListing(curPath, entries);
+    if (!tagsBroken) localPut('meta', 'tags', tagsData);
+    syncLocal();
+  } catch (e) {
+    if (isNetErr(e) && await loadOffline()) return;
+    if (curPath && e.status === 409 && /not_found/.test(e.summary || '')) {
+      busy = false;
+      curPath = ''; curName = '';
+      updateTitle();
+      await reload();
+      setStatus('開いていたフォルダが見つからなかったので、いちばん上に戻りました。', true);
+      return;
+    }
+    handleError(e);
+  } finally {
+    busy = false;
+  }
+}
+
+function applyEntries(entries) {
+  allNamesLower = new Set(entries.map((e) => e.name.toLowerCase()));
+  folders = entries.filter((e) => e['.tag'] === 'folder');
+  folders.sort((a, b) => a.name.localeCompare(b.name, 'ja'));
+  files = entries.filter((e) => e['.tag'] === 'file' && isImage(e.name));
+  files.sort((a, b) => (b.server_modified || '').localeCompare(a.server_modified || ''));
+  const ids = new Set(files.map((f) => f.id));
+  selOrder = selOrder.filter((id) => ids.has(id));
+  if (filterTag && filterTag !== '\u0000none' && !allTags().includes(filterTag)) filterTag = null;
+}
+
+function isNetErr(e) {
+  return !!e && e.name === 'TypeError' && !e.status && !(e instanceof AuthError);
+}
+
+function handleError(e) {
+  if (e instanceof AuthError) {
+    showScreen('login');
+    $('loginMsg').textContent = errText(e);
+    return;
+  }
+  setStatus(errText(e), true);
+}
+
+// ===== 表示 =====
+function showScreen(name) {
+  $('setupScreen').classList.toggle('hidden', name !== 'setup');
+  $('loginScreen').classList.toggle('hidden', name !== 'login');
+  $('mainScreen').classList.toggle('hidden', name !== 'main');
+  if (name !== 'main') setSelecting(false);
+}
+
+function filtered() {
+  const q = searchText.trim().toLowerCase();
+  return files.filter((f) => {
+    if (q && !f.name.toLowerCase().includes(q)) return false;
+    const t = tagsOf(f.id);
+    if (filterTag === '\u0000none') return t.length === 0;
+    if (filterTag) return t.includes(filterTag);
+    return true;
+  });
+}
+
+function renderChips() {
+  const box = $('chips');
+  box.textContent = '';
+  const make = (label, value) => {
+    const b = document.createElement('button');
+    b.className = 'chip' + (filterTag === value ? ' on' : '');
+    b.textContent = label;
+    b.addEventListener('click', () => { filterTag = value; render(); });
+    box.appendChild(b);
+  };
+  make('すべて', null);
+  allTags().forEach((t) => make(t, t));
+  make('タグなし', '\u0000none');
+}
+
+let observer = null;
+function render() {
+  renderChips();
+  shown = filtered();
+  const grid = $('grid');
+  grid.textContent = '';
+  if (observer) observer.disconnect();
+  observer = new IntersectionObserver((list) => {
+    list.forEach((en) => { if (en.isIntersecting) wantThumb(en.target.dataset.id); });
+  }, { rootMargin: '400px' });
+
+  const showFolders = !searchText.trim() && !filterTag;
+  if (showFolders) {
+    folders.forEach((fo) => {
+      const tile = document.createElement('div');
+      tile.className = 'tile folder';
+      const ic = document.createElement('div');
+      ic.className = 'ficon';
+      ic.textContent = '📁';
+      const nm = document.createElement('div');
+      nm.className = 'fname';
+      nm.textContent = fo.name;
+      tile.append(ic, nm);
+      tile.addEventListener('click', () => { if (!selecting) openFolder(fo.path_display || fo.path_lower, fo.name); });
+      grid.appendChild(tile);
+    });
+  }
+  if (shown.length === 0 && !(showFolders && folders.length)) {
+    const d = document.createElement('div');
+    d.className = 'empty';
+    d.textContent = files.length === 0
+      ? (curPath ? 'このフォルダにはまだ写真がありません。\n右上の「＋ 追加」で取り込むか、ほかの場所から「移動」で入れられます。'
+                 : 'まだ写真がありません。\n右上の「＋ 追加」から取り込めます。')
+      : '条件に合う写真がありません。';
+    d.style.whiteSpace = 'pre-wrap';
+    grid.appendChild(d);
+  }
+  shown.forEach((f) => {
+    const tile = document.createElement('div');
+    tile.className = 'tile';
+    tile.dataset.id = f.id;
+    const img = document.createElement('img');
+    img.alt = f.name;
+    img.loading = 'lazy';
+    img.draggable = false;
+    const th = thumbs.get(f.id);
+    if (th) img.src = th; else img.classList.add('hidden');
+    const no = document.createElement('div');
+    no.className = 'noimg';
+    no.textContent = th === null ? f.name : '';
+    if (th) no.classList.add('hidden');
+    const ck = document.createElement('div');
+    ck.className = 'check';
+    tile.append(img, no, ck);
+    tile.addEventListener('click', () => onTileClick(f.id));
+    grid.appendChild(tile);
+    if (th === undefined) observer.observe(tile);
+  });
+  updateSelectionUI();
+}
+
+function onTileClick(id) {
+  if (suppressClick) return;
+  if (selecting) {
+    const i = selOrder.indexOf(id);
+    if (i >= 0) selOrder.splice(i, 1); else selOrder.push(id);
+    updateSelectionUI();
+  } else {
+    openViewer(id);
+  }
+}
+
+function updateSelectionUI() {
+  document.querySelectorAll('.tile[data-id]').forEach((t) => {
+    const i = selOrder.indexOf(t.dataset.id);
+    t.classList.toggle('sel', i >= 0);
+    t.querySelector('.check').textContent = i >= 0 ? String(i + 1) : '';
+  });
+  $('selCount').textContent = selOrder.length + '枚選択中(数字は選んだ順)';
+  const none = selOrder.length === 0 || offline;
+  $('renameBtn').disabled = none;
+  $('tagBtn').disabled = none;
+  $('moveBtn').disabled = none;
+  $('delBtn').disabled = none;
+}
+
+function setSelecting(on) {
+  selecting = on;
+  if (!on) selOrder = [];
+  document.body.classList.toggle('selecting', on);
+  $('selectBtn').textContent = on ? '完了' : '選択';
+  updateSelectionUI();
+}
+
+// ===== 縮小画像(25枚ずつまとめて取りに行く) =====
+const thumbs = new Map(); // id → 画像データ / null(作れなかった)
+const pending = new Set();
+let thumbTimer = null;
+let thumbBusy = false;
+
+function wantThumb(id) {
+  if (thumbs.has(id) || pending.has(id)) return;
+  pending.add(id);
+  clearTimeout(thumbTimer);
+  thumbTimer = setTimeout(pumpThumbs, 80);
+}
+
+function applyThumb(id) {
+  const tile = document.querySelector('.tile[data-id="' + CSS.escape(id) + '"]');
+  if (!tile) return;
+  const th = thumbs.get(id);
+  const img = tile.querySelector('img');
+  const no = tile.querySelector('.noimg');
+  if (th) {
+    img.src = th;
+    img.classList.remove('hidden');
+    no.classList.add('hidden');
+  } else {
+    const f = files.find((x) => x.id === id);
+    no.textContent = f ? f.name : '';
+    no.classList.remove('hidden');
+  }
+  if (observer) observer.unobserve(tile);
+}
+
+async function pumpThumbs() {
+  if (thumbBusy) return;
+  thumbBusy = true;
+  try {
+    while (pending.size) {
+      const ids0 = Array.from(pending).slice(0, 25);
+      // 端末にしまってある縮小画像を先に使う
+      const ids = [];
+      for (const id of ids0) {
+        const t = await localGet('thumbs', id);
+        if (t) { pending.delete(id); thumbs.set(id, t); applyThumb(id); } else ids.push(id);
+      }
+      if (!ids.length) continue;
+      if (offline) {
+        for (const id of ids) {
+          pending.delete(id);
+          const b = await localGet('blobs', id);
+          let t = null;
+          if (b) { try { t = await makeThumb(b); } catch (e) { t = null; } }
+          if (t) localPut('thumbs', id, t);
+          thumbs.set(id, t);
+          applyThumb(id);
+        }
+        continue;
+      }
+      let res;
+      try {
+        res = await dbx('content', 'files/get_thumbnail_batch', {
+          json: { entries: ids.map((id) => ({ path: id, format: 'jpeg', size: 'w256h256', mode: 'fitone_bestfit' })) },
+        });
+      } catch (e) {
+        ids.forEach((id) => pending.delete(id));
+        handleError(e);
+        break;
+      }
+      res.entries.forEach((en, i) => {
+        const id = ids[i];
+        pending.delete(id);
+        const t = en['.tag'] === 'success' ? 'data:image/jpeg;base64,' + en.thumbnail : null;
+        thumbs.set(id, t);
+        if (t && localOn) localPut('thumbs', id, t);
+        applyThumb(id);
+      });
+    }
+  } finally {
+    thumbBusy = false;
+  }
+}
+
+// ===== 大きく見る =====
+let viewIndex = -1;
+let viewUrl = null;
+let viewToken = 0;
+const linkCache = new Map();
+
+async function openViewer(id) {
+  viewIndex = shown.findIndex((f) => f.id === id);
+  if (viewIndex < 0) return;
+  $('viewer').classList.remove('hidden', 'uioff');
+  document.body.style.overflow = 'hidden';
+  await showViewImage();
+}
+
+async function showViewImage() {
+  const f = shown[viewIndex];
+  const my = ++viewToken;
+  $('vName').textContent = f.name;
+  const t = tagsOf(f.id);
+  $('vTags').textContent = t.length ? 'タグ:' + t.join('、') : 'タグなし';
+  $('vPrev').classList.toggle('hidden', viewIndex <= 0);
+  $('vNext').classList.toggle('hidden', viewIndex >= shown.length - 1);
+  const img = $('vImg');
+  const th = thumbs.get(f.id);
+  img.src = th || '';
+  img.classList.toggle('hidden', !th);
+  $('vLoading').classList.remove('hidden');
+  $('vLoading').textContent = '読み込み中…';
+  const lb = await localGet('blobs', f.id);
+  if (my !== viewToken) return;
+  if (lb) {
+    if (viewUrl) URL.revokeObjectURL(viewUrl);
+    viewUrl = URL.createObjectURL(lb);
+    img.onerror = null;
+    img.src = viewUrl;
+    img.classList.remove('hidden');
+    $('vLoading').classList.add('hidden');
+    return;
+  }
+  if (offline) { $('vLoading').textContent = '電波がなく、この写真の写しもまだありません。'; return; }
+  try {
+    let link = linkCache.get(f.id);
+    if (!link || link.until < Date.now()) {
+      const r = await dbx('api', 'files/get_temporary_link', { json: { path: f.id } });
+      link = { url: r.link, until: Date.now() + 3 * 60 * 60 * 1000 };
+      linkCache.set(f.id, link);
+    }
+    if (my !== viewToken) return;
+    const full = new Image();
+    full.onload = () => {
+      if (my !== viewToken) return;
+      img.src = link.url;
+      img.classList.remove('hidden');
+      $('vLoading').classList.add('hidden');
+    };
+    full.onerror = () => {
+      if (my !== viewToken) return;
+      $('vLoading').textContent = 'この写真は大きく表示できませんでした。';
+    };
+    full.src = link.url;
+  } catch (e) {
+    if (my !== viewToken) return;
+    $('vLoading').textContent = errText(e);
+    if (e instanceof AuthError) { closeViewer(); handleError(e); }
+  }
+}
+
+function closeViewer() {
+  viewToken++;
+  $('viewer').classList.add('hidden');
+  $('vImg').src = '';
+  if (viewUrl) { URL.revokeObjectURL(viewUrl); viewUrl = null; }
+  document.body.style.overflow = '';
+}
+
+function viewStep(d) {
+  const n = viewIndex + d;
+  if (n < 0 || n >= shown.length) return;
+  viewIndex = n;
+  showViewImage();
+}
+
+// ===== 写真の取り込み =====
+function safeFileName(name) {
+  let s = (name || 'image.jpg').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim();
+  if (!s || s.startsWith('.')) s = 'image' + s;
+  if (!isImage(s)) s += '.jpg';
+  return s;
+}
+function isoNoMs(ms) {
+  return new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
+}
+
+async function uploadFiles(list) {
+  if (busy) return;
+  if (offline) { setStatus('電波がないので取り込めません。', true); return; }
+  busy = true;
+  let ok = 0;
+  const failed = [];
+  try {
+    for (let i = 0; i < list.length; i++) {
+      const file = list[i];
+      setStatus('取り込み中… ' + (i + 1) + ' / ' + list.length + ' 枚');
+      try {
+        const arg = { path: curPath + '/' + safeFileName(file.name), mode: 'add', autorename: true, mute: true };
+        if (file.lastModified) arg.client_modified = isoNoMs(file.lastModified);
+        const meta = await dbx('content', 'files/upload', { arg: arg, body: file });
+        ok++;
+        if (localOn && meta && meta.id) {
+          try { await saveLocalBlob(meta.id, meta.content_hash, file, meta.name); } catch (e) { if (isQuota(e)) quotaNote(); }
+        }
+      } catch (e) {
+        if (e instanceof AuthError) throw e;
+        failed.push(file.name + ':' + errText(e));
+      }
+    }
+  } catch (e) {
+    busy = false;
+    handleError(e);
+    return;
+  }
+  busy = false;
+  await reload();
+  if (failed.length) {
+    setStatus(ok + '枚取り込みました。' + failed.length + '枚は失敗しました。\n' + failed.join('\n'), true);
+  } else {
+    setStatus(ok + '枚取り込みました。');
+  }
+}
+
+// ===== 名前をまとめて変える =====
+function renamePlan(base, start) {
+  const width = Math.max(3, String(start + selOrder.length - 1).length);
+  return selOrder.map((id, i) => {
+    const f = files.find((x) => x.id === id);
+    const newName = base + '_' + pad(start + i, width) + extOf(f.name);
+    return { id: id, from: f.path_display || f.path_lower, oldName: f.name, newName: newName };
+  });
+}
+
+function validateBase(base) {
+  if (!base) return '名前を入れてください。';
+  if (BAD_CHARS.test(base)) return '名前に使えない記号が入っています(\\ / : * ? " < > | のどれか)。';
+  if (base.length > 100) return '名前が長すぎます。100文字までにしてください。';
+  return '';
+}
+
+function updateRenamePreview() {
+  const base = $('renameBase').value.trim();
+  const start = parseInt($('renameStart').value, 10);
+  const msg = validateBase(base) || (isNaN(start) || start < 0 ? '番号は0以上の数字にしてください。' : '');
+  const pv = $('renamePreview');
+  if (msg) {
+    pv.textContent = '';
+    $('renameMsg').textContent = base ? msg : '';
+    $('renameOk').disabled = true;
+    return;
+  }
+  $('renameMsg').textContent = '';
+  $('renameOk').disabled = false;
+  const plan = renamePlan(base, start);
+  const lines = plan.slice(0, 5).map((p) => p.oldName + ' → ' + p.newName);
+  if (plan.length > 5) lines.push('…ほか' + (plan.length - 5) + '枚');
+  pv.textContent = lines.join('\n');
+  pv.style.whiteSpace = 'pre-wrap';
+}
+
+async function moveBatch(entries, autorename) {
+  if (!entries.length) return [];
+  let res = await dbx('api', 'files/move_batch_v2', { json: { entries: entries, autorename: !!autorename } });
+  if (res['.tag'] === 'async_job_id') {
+    const job = res.async_job_id;
+    for (let i = 0; i < 120; i++) {
+      await sleep(i < 5 ? 500 : 1500);
+      res = await dbx('api', 'files/move_batch/check_v2', { json: { async_job_id: job } });
+      if (res['.tag'] !== 'in_progress') break;
+    }
+  }
+  if (res['.tag'] !== 'complete') {
+    const e = new Error();
+    e.userMessage = 'ドロップボックス側で処理が終わりませんでした。一覧を読み込み直して確かめてください。';
+    throw e;
+  }
+  return res.entries.map((en, i) => ({ ok: en['.tag'] === 'success', entry: entries[i], detail: en }));
+}
+
+async function doRename() {
+  const base = $('renameBase').value.trim();
+  const start = parseInt($('renameStart').value, 10);
+  const plan = renamePlan(base, start);
+  const selectedLower = new Set(plan.map((p) => p.oldName.toLowerCase()));
+
+  // 選んでいない写真と名前がかぶらないか、先に確かめる
+  const clash = plan.filter((p) => {
+    const n = p.newName.toLowerCase();
+    return allNamesLower.has(n) && !selectedLower.has(n);
+  });
+  if (clash.length) {
+    $('renameMsg').textContent = '選んでいない写真と同じ名前になってしまうので止めました:\n'
+      + clash.slice(0, 5).map((p) => p.newName).join('\n')
+      + '\n名前か番号のはじまりを変えてください。';
+    return;
+  }
+
+  const todo = plan.filter((p) => p.oldName !== p.newName);
+  if (!todo.length) { closeSheet('renameSheet'); setSelecting(false); setStatus('名前はもう同じでした。'); return; }
+
+  // 選んだ写真どうしで名前が入れかわる場合は、一度仮の名前を通す
+  const needTemp = todo.some((p) => selectedLower.has(p.newName.toLowerCase()));
+
+  $('renameOk').disabled = true;
+  $('renameCancel').disabled = true;
+  $('renameMsg').textContent = '';
+  busy = true;
+  let failures = [];
+  try {
+    if (needTemp) {
+      const tag = randStr(6).replace(/[-_]/g, 'x');
+      const step1 = todo.map((p, i) => ({ from_path: p.from, to_path: curPath + '/__tmp_' + tag + '_' + i + extOf(p.oldName) }));
+      setStatus('名前を変えています…(1/2)');
+      const r1 = await moveBatch(step1);
+      const bad1 = r1.filter((x) => !x.ok);
+      if (bad1.length) {
+        failures = bad1.map((x) => x.entry.from_path);
+        throw Object.assign(new Error(), { userMessage: '一部の写真の名前を変えられませんでした:\n' + failures.join('\n') });
+      }
+      setStatus('名前を変えています…(2/2)');
+      const step2 = todo.map((p, i) => ({ from_path: step1[i].to_path, to_path: curPath + '/' + p.newName }));
+      const r2 = await moveBatch(step2);
+      const bad2 = r2.filter((x) => !x.ok);
+      if (bad2.length) {
+        failures = bad2.map((x) => x.entry.from_path + ' → ' + x.entry.to_path);
+        throw Object.assign(new Error(), { userMessage: '途中で失敗しました。次の写真は仮の名前のまま残っています:\n' + failures.join('\n') });
+      }
+    } else {
+      setStatus('名前を変えています…');
+      const r = await moveBatch(todo.map((p) => ({ from_path: p.from, to_path: curPath + '/' + p.newName })));
+      const bad = r.filter((x) => !x.ok);
+      if (bad.length) {
+        failures = bad.map((x) => x.entry.from_path);
+        throw Object.assign(new Error(), { userMessage: '一部の写真の名前を変えられませんでした:\n' + failures.join('\n') });
+      }
+    }
+    closeSheet('renameSheet');
+    setSelecting(false);
+    busy = false;
+    await reload();
+    setStatus(todo.length + '枚の名前を変えました。');
+  } catch (e) {
+    busy = false;
+    closeSheet('renameSheet');
+    setSelecting(false);
+    await reload();
+    handleError(e);
+  } finally {
+    busy = false;
+    $('renameOk').disabled = false;
+    $('renameCancel').disabled = false;
+  }
+}
+
+// ===== タグ =====
+let tagDraft = null; // 編集中のタグ(id → 配列)
+
+function openTagSheet() {
+  if (tagsBroken) {
+    setStatus('タグの記録ファイルが読めないので、タグは編集できません。', true);
+    return;
+  }
+  tagDraft = {};
+  selOrder.forEach((id) => { tagDraft[id] = tagsOf(id).slice(); });
+  $('tagCountNote').textContent = selOrder.length + '枚の写真にタグを付けます。';
+  $('tagMsg').textContent = '';
+  $('newTagInput').value = '';
+  renderTagList();
+  openSheet('tagSheet');
+}
+
+function draftTags() {
+  const set = new Set(allTags());
+  Object.values(tagDraft).forEach((arr) => arr.forEach((t) => set.add(t)));
+  return Array.from(set).sort((a, b) => a.localeCompare(b, 'ja'));
+}
+
+function renderTagList() {
+  const box = $('tagList');
+  box.textContent = '';
+  const ids = Object.keys(tagDraft);
+  const list = draftTags();
+  if (!list.length) {
+    const d = document.createElement('div');
+    d.className = 'note';
+    d.textContent = 'まだタグがありません。下で新しく作ってください。';
+    box.appendChild(d);
+  }
+  list.forEach((t) => {
+    const n = ids.filter((id) => tagDraft[id].includes(t)).length;
+    const state = n === 0 ? 'none' : (n === ids.length ? 'all' : 'some');
+    const row = document.createElement('div');
+    row.className = 'tagitem ' + state;
+    const bx = document.createElement('div');
+    bx.className = 'box';
+    bx.textContent = state === 'all' ? '✓' : (state === 'some' ? '－' : '');
+    const nm = document.createElement('div');
+    nm.className = 'name';
+    nm.textContent = t;
+    const st = document.createElement('div');
+    st.className = 'state';
+    st.textContent = state === 'some' ? '一部(' + n + '枚)' : '';
+    row.append(bx, nm, st);
+    row.addEventListener('click', () => {
+      if (state === 'all') ids.forEach((id) => { tagDraft[id] = tagDraft[id].filter((x) => x !== t); });
+      else ids.forEach((id) => { if (!tagDraft[id].includes(t)) tagDraft[id].push(t); });
+      renderTagList();
+    });
+    box.appendChild(row);
+  });
+}
+
+function addNewTag() {
+  const t = $('newTagInput').value.trim();
+  if (!t) return;
+  if (t.length > 30) { $('tagMsg').textContent = 'タグは30文字までにしてください。'; return; }
+  $('tagMsg').textContent = '';
+  Object.keys(tagDraft).forEach((id) => { if (!tagDraft[id].includes(t)) tagDraft[id].push(t); });
+  $('newTagInput').value = '';
+  renderTagList();
+}
+
+async function saveTagDraft() {
+  if ($('newTagInput').value.trim()) addNewTag();
+  const backup = JSON.parse(JSON.stringify(tagsData));
+  Object.keys(tagDraft).forEach((id) => {
+    if (tagDraft[id].length) tagsData.tags[id] = tagDraft[id];
+    else delete tagsData.tags[id];
+  });
+  $('tagOk').disabled = true;
+  $('tagCancel').disabled = true;
+  try {
+    await saveTags();
+    closeSheet('tagSheet');
+    setSelecting(false);
+    render();
+    setStatus('タグを保存しました。');
+  } catch (e) {
+    tagsData = backup;
+    if (e instanceof AuthError) { closeSheet('tagSheet'); handleError(e); }
+    else $('tagMsg').textContent = errText(e);
+  } finally {
+    $('tagOk').disabled = false;
+    $('tagCancel').disabled = false;
+  }
+}
+
+// ===== フォルダ =====
+function updateTitle() {
+  $('titleText').textContent = curPath ? curName : '写真箱';
+  $('backBtn').classList.toggle('hidden', !curPath);
+}
+
+async function openFolder(path, name) {
+  if (busy) return;
+  curPath = path || '';
+  curName = name || '';
+  filterTag = null;
+  searchText = '';
+  $('searchInput').value = '';
+  setSelecting(false);
+  files = []; folders = [];
+  updateTitle();
+  render();
+  window.scrollTo(0, 0);
+  await reload();
+}
+
+function validateFolderName(name) {
+  if (!name) return 'フォルダの名前を入れてください。';
+  if (BAD_CHARS.test(name)) return '名前に使えない記号が入っています(\\ / : * ? " < > | のどれか)。';
+  if (name.startsWith('.') || name.endsWith('.') || name.endsWith(' ')) return '名前の最初と最後に「.」や空白は使えません。';
+  if (name.length > 60) return 'フォルダの名前は60文字までにしてください。';
+  if (allNamesLower.has(name.toLowerCase())) return '同じ名前のものがもうあります。';
+  return '';
+}
+
+async function doCreateFolder() {
+  const name = $('folderName').value.trim();
+  const msg = validateFolderName(name);
+  if (msg) { $('folderMsg').textContent = msg; return; }
+  if (busy) return;
+  $('folderOk').disabled = true;
+  busy = true;
+  try {
+    await dbx('api', 'files/create_folder_v2', { json: { path: '/' + name, autorename: false } });
+    closeSheet('folderSheet');
+    busy = false;
+    await reload();
+    setStatus('フォルダ「' + name + '」を作りました。');
+  } catch (e) {
+    busy = false;
+    if (e instanceof AuthError) { closeSheet('folderSheet'); handleError(e); }
+    else if (e.status === 409 && /conflict/.test(e.summary || '')) $('folderMsg').textContent = '同じ名前のものがもうあります。';
+    else $('folderMsg').textContent = errText(e);
+  } finally {
+    busy = false;
+    $('folderOk').disabled = false;
+  }
+}
+
+// 移動先は、いちばん上と、いちばん上にあるフォルダ
+async function openMoveSheet() {
+  if (!selOrder.length || busy) return;
+  $('moveCountNote').textContent = selOrder.length + '枚をどこへ移しますか。';
+  $('moveMsg').textContent = '';
+  const box = $('moveList');
+  box.textContent = '読み込み中…';
+  openSheet('moveSheet');
+  let top;
+  try {
+    top = curPath ? (await listAll('')).filter((e) => e['.tag'] === 'folder') : folders.slice();
+  } catch (e) {
+    if (e instanceof AuthError) { closeSheet('moveSheet'); handleError(e); return; }
+    box.textContent = '';
+    $('moveMsg').textContent = errText(e);
+    return;
+  }
+  top.sort((a, b) => a.name.localeCompare(b.name, 'ja'));
+  const dests = [{ path: '', name: '写真箱(いちばん上)' }]
+    .concat(top.map((fo) => ({ path: fo.path_display || fo.path_lower, name: '📁 ' + fo.name })));
+  box.textContent = '';
+  dests.forEach((d) => {
+    const here = d.path.toLowerCase() === curPath.toLowerCase();
+    const row = document.createElement('div');
+    row.className = 'tagitem';
+    const nm = document.createElement('div');
+    nm.className = 'name';
+    nm.textContent = d.name;
+    const st = document.createElement('div');
+    st.className = 'state';
+    st.textContent = here ? '今ここ' : '';
+    row.append(nm, st);
+    if (here) row.style.opacity = '.45';
+    else row.addEventListener('click', () => doMove(d));
+    box.appendChild(row);
+  });
+  if (top.length === 0) {
+    const n = document.createElement('div');
+    n.className = 'note';
+    n.textContent = 'まだフォルダがありません。いちばん上の「＋ 追加」から作れます。';
+    box.appendChild(n);
+  }
+}
+
+async function doMove(dest) {
+  if (busy) return;
+  const list = selOrder.map((id) => files.find((x) => x.id === id)).filter(Boolean);
+  const entries = list.map((f) => ({ from_path: f.path_display || f.path_lower, to_path: dest.path + '/' + f.name }));
+  busy = true;
+  $('moveCancel').disabled = true;
+  $('moveList').style.pointerEvents = 'none';
+  setStatus('移動しています…');
+  try {
+    const r = await moveBatch(entries, true);
+    const bad = r.filter((x) => !x.ok);
+    const renamed = r.filter((x) => x.ok && x.detail.metadata
+      && x.detail.metadata.name.toLowerCase() !== x.entry.to_path.split('/').pop().toLowerCase());
+    closeSheet('moveSheet');
+    setSelecting(false);
+    busy = false;
+    await reload();
+    let m = (r.length - bad.length) + '枚を「' + dest.name.replace(/^📁 /, '') + '」へ移しました。';
+    if (renamed.length) m += '\n同じ名前があったので、' + renamed.length + '枚は名前のうしろに番号が付きました。';
+    if (bad.length) m += '\n' + bad.length + '枚は移せませんでした:\n' + bad.map((x) => x.entry.from_path).join('\n');
+    setStatus(m, bad.length > 0);
+  } catch (e) {
+    busy = false;
+    closeSheet('moveSheet');
+    setSelecting(false);
+    await reload();
+    handleError(e);
+  } finally {
+    busy = false;
+    $('moveCancel').disabled = false;
+    $('moveList').style.pointerEvents = '';
+  }
+}
+
+// ===== 削除 =====
+function openDelSheet() {
+  if (!selOrder.length || busy) return;
+  const list = selOrder.map((id) => files.find((x) => x.id === id)).filter(Boolean);
+  $('delCountNote').textContent = list.length + '枚の写真を削除します。';
+  const names = list.slice(0, 5).map((f) => f.name);
+  if (list.length > 5) names.push('…ほか' + (list.length - 5) + '枚');
+  $('delPreview').textContent = names.join('\n');
+  $('delPreview').style.whiteSpace = 'pre-wrap';
+  $('delMsg').textContent = '';
+  openSheet('delSheet');
+}
+
+async function doDelete() {
+  if (busy) return;
+  const list = selOrder.map((id) => files.find((x) => x.id === id)).filter(Boolean);
+  if (!list.length) { closeSheet('delSheet'); return; }
+  busy = true;
+  $('delOk').disabled = true;
+  $('delCancel').disabled = true;
+  setStatus('削除しています…');
+  let doneIds = [], bad = [];
+  try {
+    let res = await dbx('api', 'files/delete_batch', { json: { entries: list.map((f) => ({ path: f.path_display || f.path_lower })) } });
+    if (res['.tag'] === 'async_job_id') {
+      const job = res.async_job_id;
+      for (let i = 0; i < 120; i++) {
+        await sleep(i < 5 ? 500 : 1500);
+        res = await dbx('api', 'files/delete_batch/check', { json: { async_job_id: job } });
+        if (res['.tag'] !== 'in_progress') break;
+      }
+    }
+    if (res['.tag'] !== 'complete') {
+      throw Object.assign(new Error(), { userMessage: 'ドロップボックス側で削除が終わりませんでした。一覧を読み込み直して確かめてください。' });
+    }
+    res.entries.forEach((en, i) => {
+      if (en['.tag'] === 'success') doneIds.push(list[i].id); else bad.push(list[i].name);
+    });
+    // 消した写真のタグを記録から外す(失敗しても写真の削除はもう終わっている)
+    let tagNote = '';
+    if (doneIds.some((id) => tagsData.tags[id])) {
+      const backup = JSON.parse(JSON.stringify(tagsData));
+      doneIds.forEach((id) => { delete tagsData.tags[id]; });
+      try { await saveTags(); } catch (e) { tagsData = backup; tagNote = '\n(タグの記録の片づけはできませんでした。写真の削除は済んでいます)'; }
+    }
+    closeSheet('delSheet');
+    setSelecting(false);
+    busy = false;
+    await reload();
+    let m = doneIds.length + '枚を削除しました。' + tagNote;
+    if (bad.length) m += '\n' + bad.length + '枚は削除できませんでした:\n' + bad.join('\n');
+    setStatus(m, bad.length > 0);
+  } catch (e) {
+    busy = false;
+    closeSheet('delSheet');
+    setSelecting(false);
+    await reload();
+    handleError(e);
+  } finally {
+    busy = false;
+    $('delOk').disabled = false;
+    $('delCancel').disabled = false;
+  }
+}
+
+// ===== この端末の写し(IndexedDB) =====
+// blobs: id → 写真そのもの / info: id → {hash, savedAt, size} / thumbs: id → 縮小画像 / meta: 一覧とタグ
+let idbP = null;
+let localOK = true;
+let localOn = false;
+let offline = false;
+
+function openIdb() {
+  if (idbP) return idbP;
+  idbP = new Promise((res, rej) => {
+    let r;
+    try { r = indexedDB.open('photobox', 1); } catch (e) { rej(e); return; }
+    r.onupgradeneeded = () => {
+      const d = r.result;
+      ['blobs', 'info', 'thumbs', 'meta'].forEach((n) => { if (!d.objectStoreNames.contains(n)) d.createObjectStore(n); });
+    };
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  }).catch((e) => { localOK = false; throw e; });
+  return idbP;
+}
+function idbReq(storeName, mode, fn) {
+  return openIdb().then((d) => new Promise((res, rej) => {
+    const tx = d.transaction(storeName, mode);
+    const req = fn(tx.objectStore(storeName));
+    let val;
+    if (req) req.onsuccess = () => { val = req.result; };
+    tx.oncomplete = () => res(val);
+    tx.onerror = () => rej(tx.error || (req && req.error));
+    tx.onabort = () => rej(tx.error || new Error('abort'));
+  }));
+}
+async function localGet(st, key) {
+  if (!localOK) return undefined;
+  try { return await idbReq(st, 'readonly', (o) => o.get(key)); } catch (e) { return undefined; }
+}
+async function localPut(st, key, val) {
+  if (!localOK) return;
+  try { await idbReq(st, 'readwrite', (o) => o.put(val, key)); } catch (e) { if (isQuota(e)) quotaNote(); }
+}
+async function localDel(st, key) {
+  if (!localOK) return;
+  try { await idbReq(st, 'readwrite', (o) => o.delete(key)); } catch (e) {}
+}
+async function localAllInfo() {
+  if (!localOK) return {};
+  try {
+    const d = await openIdb();
+    return await new Promise((res, rej) => {
+      const out = {};
+      const tx = d.transaction('info', 'readonly');
+      const c = tx.objectStore('info').openCursor();
+      c.onsuccess = () => { const cur = c.result; if (cur) { out[cur.key] = cur.value; cur.continue(); } };
+      tx.oncomplete = () => res(out);
+      tx.onerror = () => rej(tx.error);
+    });
+  } catch (e) { return {}; }
+}
+function isQuota(e) {
+  return !!e && (e.name === 'QuotaExceededError' || /quota/i.test(e.message || ''));
+}
+let quotaShown = false;
+function quotaNote() {
+  quotaShown = true;
+  $('syncLine').textContent = 'iPhoneの空きが足りなくて、写しをしまえませんでした。';
+}
+
+const MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', heic: 'image/heic',
+  heif: 'image/heif', webp: 'image/webp', bmp: 'image/bmp', tif: 'image/tiff', tiff: 'image/tiff' };
+function mimeOf(name) { return MIME[extOf(name).slice(1).toLowerCase()] || 'application/octet-stream'; }
+
+// 写真そのものを先に、しまい終わってから記録を書く(途中で止まっても、壊れた写しを使わないように)
+async function saveLocalBlob(id, hash, blob, name) {
+  const typed = blob.type && blob.type !== 'application/octet-stream' ? blob : new Blob([blob], { type: mimeOf(name || '') });
+  await idbReq('blobs', 'readwrite', (o) => o.put(typed, id));
+  await idbReq('info', 'readwrite', (o) => o.put({ hash: hash || '', savedAt: Date.now(), size: typed.size }, id));
+}
+async function removeLocal(id) {
+  await localDel('info', id);
+  await localDel('blobs', id);
+  await localDel('thumbs', id);
+}
+
+function listKey(path) { return 'list:' + (path || '').toLowerCase(); }
+function saveListing(path, entries) {
+  if (!localOn) return;
+  localPut('meta', listKey(path), entries.map((e) => ({ '.tag': e['.tag'], name: e.name, id: e.id,
+    path_display: e.path_display, path_lower: e.path_lower, server_modified: e.server_modified, content_hash: e.content_hash })));
+}
+
+// 電波がないとき:しまってある一覧とタグで出す
+async function loadOffline() {
+  const entries = await localGet('meta', listKey(curPath));
+  if (!entries) return false;
+  const t = await localGet('meta', 'tags');
+  tagsData = t && t.tags ? t : { version: 1, tags: {} };
+  tagsBroken = false;
+  setOffline(true);
+  applyEntries(entries);
+  render();
+  setStatus('電波がないので、この端末の写しを出しています。名前の変更や取り込みは、電波があるときにできます。');
+  busy = false;
+  return true;
+}
+
+function setOffline(on) {
+  offline = on;
+  document.body.classList.toggle('offline', on);
+  $('addBtn').disabled = on;
+  updateSelectionUI();
+}
+
+async function makeThumb(blob) {
+  const url = URL.createObjectURL(blob);
+  try {
+    const im = new Image();
+    im.src = url;
+    await im.decode();
+    const S = 256;
+    const sc = Math.max(S / im.naturalWidth, S / im.naturalHeight);
+    const w = Math.round(im.naturalWidth * sc), h = Math.round(im.naturalHeight * sc);
+    const cv = document.createElement('canvas');
+    cv.width = S; cv.height = S;
+    cv.getContext('2d').drawImage(im, (S - w) / 2, (S - h) / 2, w, h);
+    return cv.toDataURL('image/jpeg', 0.8);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+// ドロップボックスの中を全部見て、足りない写しを取ってくる(裏で動く)
+let syncing = false, syncAgain = false;
+async function listEverything() {
+  let res = await dbx('api', 'files/list_folder', { json: { path: '', recursive: true, limit: 2000 } });
+  let entries = res.entries;
+  while (res.has_more) {
+    res = await dbx('api', 'files/list_folder/continue', { json: { cursor: res.cursor } });
+    entries = entries.concat(res.entries);
+  }
+  return entries;
+}
+async function syncLocal() {
+  if (!localOn || !localOK || offline) return;
+  if (syncing) { syncAgain = true; return; }
+  syncing = true;
+  quotaShown = false;
+  try {
+    do {
+      syncAgain = false;
+      const started = Date.now();
+      const all = await listEverything();
+      // フォルダごとの一覧を、電波がないとき用にしまう
+      const groups = { '': [] };
+      all.forEach((e) => { if (e['.tag'] === 'folder') groups[e.path_lower] = groups[e.path_lower] || []; });
+      all.forEach((e) => {
+        if (e['.tag'] === 'deleted') return;
+        const parent = e.path_lower.slice(0, e.path_lower.lastIndexOf('/'));
+        (groups[parent] = groups[parent] || []).push(e);
+      });
+      for (const k of Object.keys(groups)) saveListing(k, groups[k]);
+
+      const imgs = all.filter((e) => e['.tag'] === 'file' && isImage(e.name));
+      const have = await localAllInfo();
+      // ドロップボックスから消えた写真の写しを片づける
+      const alive = new Set(imgs.map((f) => f.id));
+      for (const id of Object.keys(have)) {
+        if (!alive.has(id) && (have[id].savedAt || 0) < started) await removeLocal(id);
+      }
+      const need = imgs.filter((f) => !have[f.id] || (f.content_hash && have[f.id].hash !== f.content_hash));
+      let done = 0, failed = 0, stop = false;
+      const show = () => { if (!quotaShown) $('syncLine').textContent = need.length ? 'この端末に写しをしまっています… ' + done + ' / ' + need.length + ' 枚' : ''; };
+      show();
+      const queue = need.slice();
+      const worker = async () => {
+        while (queue.length && !stop) {
+          if (!localOn || offline) { stop = true; return; }
+          const f = queue.shift();
+          try {
+            const r = await dbx('content', 'files/download', { arg: { path: f.id }, raw: true });
+            const b = await r.blob();
+            await saveLocalBlob(f.id, f.content_hash, b, f.name);
+          } catch (e) {
+            if (e instanceof AuthError) { stop = true; throw e; }
+            if (isQuota(e)) { stop = true; quotaNote(); return; }
+            if (isNetErr(e)) { stop = true; return; }
+            failed++;
+          }
+          done++;
+          show();
+        }
+      };
+      await Promise.all([worker(), worker(), worker()]);
+      // 縮小画像も、電波がないとき用にしまっておく
+      if (!stop) {
+        const missing = [];
+        for (const f of imgs) { if (!thumbs.get(f.id) && !(await localGet('thumbs', f.id))) missing.push(f.id); }
+        for (let i = 0; i < missing.length && localOn && !offline; i += 25) {
+          const ids = missing.slice(i, i + 25);
+          try {
+            const res = await dbx('content', 'files/get_thumbnail_batch', {
+              json: { entries: ids.map((id) => ({ path: id, format: 'jpeg', size: 'w256h256', mode: 'fitone_bestfit' })) } });
+            for (let k = 0; k < res.entries.length; k++) {
+              if (res.entries[k]['.tag'] === 'success') await localPut('thumbs', ids[k], 'data:image/jpeg;base64,' + res.entries[k].thumbnail);
+            }
+          } catch (e) { if (e instanceof AuthError) throw e; break; }
+        }
+      }
+      if (!quotaShown) $('syncLine').textContent = failed ? failed + '枚の写しをしまえませんでした。次に開いたときにまた試します。' : '';
+    } while (syncAgain && localOn && !offline);
+  } catch (e) {
+    if (e instanceof AuthError) handleError(e);
+    else if (!quotaShown) $('syncLine').textContent = '';
+  } finally {
+    syncing = false;
+  }
+}
+
+async function updateLocalInfo() {
+  $('localToggle').textContent = localOn ? 'オン' : 'オフ';
+  $('localToggle').classList.toggle('primary', localOn);
+  if (!localOK) { $('localInfo').textContent = 'この端末では写しをしまえません。'; return; }
+  const info = await localAllInfo();
+  const ids = Object.keys(info);
+  const bytes = ids.reduce((a, id) => a + (info[id].size || 0), 0);
+  const mb = bytes / 1024 / 1024;
+  $('localInfo').textContent = '今しまってある写し:' + ids.length + '枚(' + (mb >= 1024 ? (mb / 1024).toFixed(2) + ' GB' : mb.toFixed(1) + ' MB') + ')';
+}
+function defaultLocalOn() {
+  return window.navigator.standalone === true; // iPhoneのホーム画面から開いたとき
+}
+function initLocal() {
+  const v = store.get('local');
+  localOn = v === null ? defaultLocalOn() : v === '1';
+  if (localOn) askPersist();
+}
+function askPersist() {
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) {}
+}
+
+// ===== 列の数 =====
+const COL_MIN = 2, COL_MAX = 10;
+function getCols() {
+  const v = parseInt(store.get('cols') || '', 10);
+  if (v >= COL_MIN && v <= COL_MAX) return v;
+  return window.innerWidth >= 700 ? 5 : 3;
+}
+function applyCols() {
+  const n = getCols();
+  document.documentElement.style.setProperty('--cols', String(n));
+  $('colVal').textContent = String(n);
+  $('colMinus').disabled = n <= COL_MIN;
+  $('colPlus').disabled = n >= COL_MAX;
+}
+function changeCols(d) {
+  const n = Math.min(COL_MAX, Math.max(COL_MIN, getCols() + d));
+  store.set('cols', String(n));
+  applyCols();
+}
+
+// ===== なぞって選ぶ =====
+let drag = null;          // なぞっている最中の情報
+let suppressClick = false;
+
+function tileIndexAt(x, y) {
+  const el = document.elementFromPoint(x, y);
+  const t = el && el.closest ? el.closest('.tile[data-id]') : null;
+  if (!t) return -1;
+  return shown.findIndex((f) => f.id === t.dataset.id);
+}
+
+function startDrag(idx, x, y) {
+  const id = shown[idx].id;
+  drag = { startIdx: idx, mode: selOrder.includes(id) ? 'remove' : 'add',
+           snapshot: selOrder.slice(), lastIdx: -1, x: x, y: y };
+  applyDrag(idx);
+  requestAnimationFrame(autoScroll);
+}
+
+// 始めた写真から今の写真までを、まとめて選ぶ(または外す)
+function applyDrag(idx) {
+  if (!drag || idx < 0 || idx === drag.lastIdx) return;
+  drag.lastIdx = idx;
+  const a = drag.startIdx;
+  const step = idx >= a ? 1 : -1;
+  const range = [];
+  for (let i = a; ; i += step) { range.push(shown[i].id); if (i === idx) break; }
+  if (drag.mode === 'add') {
+    const had = new Set(drag.snapshot);
+    selOrder = drag.snapshot.concat(range.filter((id) => !had.has(id)));
+  } else {
+    const r = new Set(range);
+    selOrder = drag.snapshot.filter((id) => !r.has(id));
+  }
+  updateSelectionUI();
+}
+
+function moveDrag(x, y) {
+  if (!drag) return;
+  drag.x = x; drag.y = y;
+  applyDrag(tileIndexAt(x, y));
+}
+
+function endDrag() {
+  if (!drag) return;
+  drag = null;
+  suppressClick = true;
+  setTimeout(() => { suppressClick = false; }, 350);
+}
+
+// 指が上や下の端に来たら、自動で流す
+function autoScroll() {
+  if (!drag) return;
+  const edge = 70;
+  const top = document.querySelector('header').getBoundingClientRect().bottom;
+  const sb = $('selbar').getBoundingClientRect();
+  const bottom = sb.height ? sb.top : window.innerHeight;
+  let v = 0;
+  if (drag.y < top + edge) v = -Math.min(24, Math.ceil((top + edge - drag.y) / 4));
+  else if (drag.y > bottom - edge) v = Math.min(24, Math.ceil((drag.y - (bottom - edge)) / 4));
+  if (v) {
+    window.scrollBy(0, v);
+    applyDrag(tileIndexAt(drag.x, Math.min(Math.max(drag.y, top + 2), bottom - 2)));
+  }
+  requestAnimationFrame(autoScroll);
+}
+
+function wireDragSelect() {
+  const grid = $('grid');
+  // 指:横に動かし始めたら「なぞって選ぶ」、縦ならふつうに流す
+  let ts = null;
+  grid.addEventListener('touchstart', (e) => {
+    if (!selecting || e.touches.length !== 1) { ts = null; return; }
+    const t = e.touches[0];
+    ts = { x: t.clientX, y: t.clientY, idx: tileIndexAt(t.clientX, t.clientY), decided: false };
+  }, { passive: true });
+  grid.addEventListener('touchmove', (e) => {
+    if (!ts) return;
+    const t = e.touches[0];
+    if (drag) { e.preventDefault(); moveDrag(t.clientX, t.clientY); return; }
+    if (ts.decided) return;
+    const dx = Math.abs(t.clientX - ts.x), dy = Math.abs(t.clientY - ts.y);
+    if (dx < 6 && dy < 6) return;
+    ts.decided = true;
+    if (dx > dy && ts.idx >= 0) {
+      e.preventDefault();
+      startDrag(ts.idx, t.clientX, t.clientY);
+      moveDrag(t.clientX, t.clientY);
+    }
+  }, { passive: false });
+  const tend = () => { ts = null; endDrag(); };
+  grid.addEventListener('touchend', tend);
+  grid.addEventListener('touchcancel', tend);
+
+  // マウス:押したまま動かすと、なぞって選ぶ
+  let ms = null;
+  grid.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'mouse' || e.button !== 0 || !selecting) return;
+    ms = { x: e.clientX, y: e.clientY, idx: tileIndexAt(e.clientX, e.clientY) };
+  });
+  window.addEventListener('pointermove', (e) => {
+    if (!ms || e.pointerType !== 'mouse') return;
+    if (!drag) {
+      if (ms.idx < 0 || (Math.abs(e.clientX - ms.x) < 6 && Math.abs(e.clientY - ms.y) < 6)) return;
+      startDrag(ms.idx, e.clientX, e.clientY);
+    }
+    moveDrag(e.clientX, e.clientY);
+  });
+  window.addEventListener('pointerup', (e) => {
+    if (e.pointerType !== 'mouse') return;
+    ms = null;
+    endDrag();
+  });
+}
+
+// ===== 下から出るパネル =====
+function openSheet(id) { $(id).classList.remove('hidden'); }
+function closeSheet(id) { $(id).classList.add('hidden'); }
+
+// ===== ボタンのつなぎこみ =====
+function wire() {
+  $('setupUri').textContent = redirectUri();
+  $('settingsUri').textContent = redirectUri();
+
+  $('saveKeyBtn').addEventListener('click', () => {
+    const k = $('appKeyInput').value.trim();
+    if (!/^[A-Za-z0-9]{6,}$/.test(k)) { $('setupMsg').textContent = 'アプリキーの形が正しくないようです。英数字だけのはずです。'; return; }
+    store.set('appkey', k);
+    clearTokens();
+    $('setupMsg').textContent = '';
+    showScreen('login');
+  });
+  $('copyUriBtn').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(redirectUri()); $('copyUriBtn').textContent = 'コピーしました'; }
+    catch (e) { $('copyUriBtn').textContent = 'コピーできませんでした。長押しで選んでください'; }
+  });
+  $('loginBtn').addEventListener('click', () => {
+    $('loginMsg').textContent = '';
+    startLogin().catch((e) => { $('loginMsg').textContent = errText(e); });
+  });
+  $('resetKeyBtn').addEventListener('click', () => {
+    $('appKeyInput').value = appKey();
+    showScreen('setup');
+  });
+
+  $('addBtn').addEventListener('click', () => {
+    if (busy) return;
+    if (curPath) { $('picker').click(); return; }   // フォルダの中では写真だけ
+    openSheet('addSheet');
+  });
+  $('addPhotoBtn').addEventListener('click', () => { closeSheet('addSheet'); $('picker').click(); });
+  $('addFolderBtn').addEventListener('click', () => {
+    closeSheet('addSheet');
+    $('folderName').value = '';
+    $('folderMsg').textContent = '';
+    openSheet('folderSheet');
+    setTimeout(() => $('folderName').focus(), 50);
+  });
+  $('addCancel').addEventListener('click', () => closeSheet('addSheet'));
+  $('folderCancel').addEventListener('click', () => closeSheet('folderSheet'));
+  $('folderOk').addEventListener('click', doCreateFolder);
+  $('folderName').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); doCreateFolder(); } });
+  $('backBtn').addEventListener('click', () => openFolder('', ''));
+  $('moveBtn').addEventListener('click', openMoveSheet);
+  $('delBtn').addEventListener('click', openDelSheet);
+  $('delCancel').addEventListener('click', () => closeSheet('delSheet'));
+  $('delOk').addEventListener('click', doDelete);
+  $('moveCancel').addEventListener('click', () => closeSheet('moveSheet'));
+  $('colMinus').addEventListener('click', () => changeCols(-1));
+  $('colPlus').addEventListener('click', () => changeCols(1));
+  applyCols();
+  wireDragSelect();
+  $('picker').addEventListener('change', () => {
+    const list = Array.from($('picker').files || []);
+    $('picker').value = '';
+    if (list.length) uploadFiles(list);
+  });
+  $('selectBtn').addEventListener('click', () => setSelecting(!selecting));
+  $('selCancelBtn').addEventListener('click', () => setSelecting(false));
+  $('selAllBtn').addEventListener('click', () => {
+    shown.forEach((f) => { if (!selOrder.includes(f.id)) selOrder.push(f.id); });
+    updateSelectionUI();
+  });
+  $('searchInput').addEventListener('input', () => { searchText = $('searchInput').value; render(); });
+
+  $('renameBtn').addEventListener('click', () => {
+    if (!selOrder.length || busy) return;
+    $('renameCountNote').textContent = selOrder.length + '枚の名前を変えます。';
+    $('renameMsg').textContent = '';
+    updateRenamePreview();
+    openSheet('renameSheet');
+  });
+  $('renameBase').addEventListener('input', updateRenamePreview);
+  $('renameStart').addEventListener('input', updateRenamePreview);
+  $('renameCancel').addEventListener('click', () => closeSheet('renameSheet'));
+  $('renameOk').addEventListener('click', doRename);
+
+  $('tagBtn').addEventListener('click', () => { if (selOrder.length && !busy) openTagSheet(); });
+  $('newTagBtn').addEventListener('click', addNewTag);
+  $('newTagInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addNewTag(); } });
+  $('tagCancel').addEventListener('click', () => closeSheet('tagSheet'));
+  $('tagOk').addEventListener('click', saveTagDraft);
+
+  $('settingsBtn').addEventListener('click', () => { updateLocalInfo(); openSheet('settingsSheet'); });
+  $('localToggle').addEventListener('click', () => {
+    localOn = !localOn;
+    store.set('local', localOn ? '1' : '0');
+    updateLocalInfo();
+    if (localOn) { askPersist(); if (!tagsBroken && files.length) { saveListing(curPath, files.concat(folders)); localPut('meta', 'tags', tagsData); } syncLocal(); }
+    else $('syncLine').textContent = '';
+  });
+  $('localClearBtn').addEventListener('click', async () => {
+    if (!confirm('この端末にしまってある写真の写しを消しますか?\nドロップボックスの写真は消えません。')) return;
+    const info = await localAllInfo();
+    for (const id of Object.keys(info)) await removeLocal(id);
+    thumbs.clear();
+    updateLocalInfo();
+    render();
+  });
+  window.addEventListener('online', () => { if (offline && !busy) reload(); });
+  $('settingsClose').addEventListener('click', () => closeSheet('settingsSheet'));
+  $('reloadBtn').addEventListener('click', () => { closeSheet('settingsSheet'); reload(); });
+  // ほかのアプリ(ショートカットなど)から写真箱に戻ってきたら、一覧を読み込み直す
+  // 一枚で見ているとき・何かの画面を開いているとき・作業中は、じゃまをしないので読み込まない
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    if ($('mainScreen').classList.contains('hidden')) return;
+    if (!$('viewer').classList.contains('hidden')) return;
+    if (document.querySelector('.sheetbg:not(.hidden)')) return;
+    if (busy) return;
+    reload();
+  });
+  $('logoutBtn').addEventListener('click', () => {
+    if (!confirm('この端末でドロップボックスとの接続を切りますか?\n写真やタグは消えません。')) return;
+    clearTokens();
+    closeSheet('settingsSheet');
+    files = []; thumbs.clear();
+    showScreen('login');
+  });
+
+  $('vClose').addEventListener('click', closeViewer);
+  $('vPrev').addEventListener('click', () => viewStep(-1));
+  $('vNext').addEventListener('click', () => viewStep(1));
+  let sx = null, sy = null;
+  $('vWrap').addEventListener('touchstart', (e) => { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });
+  $('vWrap').addEventListener('touchend', (e) => {
+    if (sx === null) return;
+    const dx = e.changedTouches[0].clientX - sx;
+    const dy = e.changedTouches[0].clientY - sy;
+    sx = null;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) viewStep(dx < 0 ? 1 : -1);
+    else if (dy > 90 && Math.abs(dy) > Math.abs(dx)) closeViewer();
+    else if (Math.abs(dx) < 10 && Math.abs(dy) < 10 && !e.target.closest('button')) {
+      e.preventDefault();   // このあとのクリックで二回切り替わらないようにする
+      $('viewer').classList.toggle('uioff');
+    }
+  });
+  // マウスのとき:写真をクリックで、上下の文字やボタンを出す/消す
+  $('vWrap').addEventListener('click', (e) => {
+    if (e.target.closest('button')) return;
+    $('viewer').classList.toggle('uioff');
+  });
+  document.addEventListener('keydown', (e) => {
+    if ($('viewer').classList.contains('hidden')) return;
+    if (e.key === 'ArrowLeft') viewStep(-1);
+    if (e.key === 'ArrowRight') viewStep(1);
+    if (e.key === 'Escape') closeViewer();
+  });
+}
+
+// ===== 起動 =====
+async function init() {
+  initLocal();
+  wire();
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+  const q = new URLSearchParams(location.search);
+  if (q.get('error')) {
+    history.replaceState(null, '', redirectUri());
+    if (!appKey()) { showScreen('setup'); return; }
+    showScreen('login');
+    $('loginMsg').textContent = 'ドロップボックスへの接続が取り消されました。\n' + (q.get('error_description') || '');
+    return;
+  }
+  if (q.get('code')) {
+    const code = q.get('code');
+    const state = q.get('state');
+    history.replaceState(null, '', redirectUri());
+    try {
+      await finishLogin(code, state);
+    } catch (e) {
+      showScreen('login');
+      $('loginMsg').textContent = errText(e);
+      return;
+    }
+  }
+  if (!appKey()) { showScreen('setup'); return; }
+  if (!store.get('refresh')) { showScreen('login'); return; }
+  showScreen('main');
+  await reload();
+}
+
+init();
+</script>
+</body>
+</html>
