@@ -98,8 +98,8 @@
     padding: calc(8px + var(--safe-top)) 12px 18px; background: linear-gradient(rgba(0,0,0,.65), rgba(0,0,0,0)); transition: opacity .2s; }
   #viewer .vname { flex: 1; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 1px 3px #000; }
   #viewer .vimgwrap { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; touch-action: none; }
-  #viewer img { max-width: 100%; max-height: 100%; object-fit: contain; transform-origin: center center; will-change: transform; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-  #viewer img.zoomanim { transition: transform .2s; }
+  #viewer img { max-width: 100%; max-height: 100%; object-fit: contain; flex: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  #viewer img.zoomanim { transition: transform .2s, width .2s, height .2s; }
   #viewer .vnav { position: absolute; top: 50%; transform: translateY(-50%); z-index: 2; background: rgba(0,0,0,.35);
     border-radius: 50%; width: 44px; height: 44px; padding: 0; font-size: 20px; transition: opacity .2s; }
   #viewer .vprev { left: 8px; } #viewer .vnext { right: 8px; }
@@ -871,22 +871,38 @@ const linkCache = new Map();
 const ZOOM_MAX = 5;
 const ZOOM_TAP = 2.5;
 let zScale = 1, zX = 0, zY = 0;
+let zBaseW = 0, zBaseH = 0;   // 拡大していないときの写真の大きさ
 
+// 拡大は「縮小した絵を引きのばす」のではなく、写真そのものを大きく描き直す(ぼやけないように)
+function zoomBase() {
+  if (zScale === 1 || !zBaseW) {
+    const img = $('vImg');
+    zBaseW = img.offsetWidth; zBaseH = img.offsetHeight;
+  }
+}
 function zoomApply(anim) {
   const img = $('vImg');
   img.classList.toggle('zoomanim', !!anim);
-  img.style.transform = zScale === 1 && zX === 0 && zY === 0 ? '' : 'translate(' + zX + 'px,' + zY + 'px) scale(' + zScale + ')';
+  if (zScale === 1 && zX === 0 && zY === 0) {
+    img.style.width = img.style.height = img.style.maxWidth = img.style.maxHeight = img.style.transform = '';
+    return;
+  }
+  img.style.maxWidth = img.style.maxHeight = 'none';
+  img.style.width = (zBaseW * zScale) + 'px';
+  img.style.height = (zBaseH * zScale) + 'px';
+  img.style.transform = 'translate(' + zX + 'px,' + zY + 'px)';
 }
 function zoomReset(anim) {
   zScale = 1; zX = 0; zY = 0;
   zoomApply(anim);
+  zBaseW = zBaseH = 0;
 }
 // 写真が画面からはみ出しすぎないように、動かせる範囲をおさえる
 function zoomClamp() {
   const img = $('vImg');
   const wrap = $('vWrap');
-  const maxX = Math.max(0, (img.offsetWidth * zScale - wrap.clientWidth) / 2);
-  const maxY = Math.max(0, (img.offsetHeight * zScale - wrap.clientHeight) / 2);
+  const maxX = Math.max(0, (zBaseW * zScale - wrap.clientWidth) / 2);
+  const maxY = Math.max(0, (zBaseH * zScale - wrap.clientHeight) / 2);
   zX = Math.min(maxX, Math.max(-maxX, zX));
   zY = Math.min(maxY, Math.max(-maxY, zY));
 }
@@ -896,6 +912,7 @@ function zoomTo(s, cx, cy, anim) {
   const mx = cx - (r.left + r.width / 2);
   const my = cy - (r.top + r.height / 2);
   s = Math.min(ZOOM_MAX, Math.max(1, s));
+  zoomBase();
   const px = (mx - zX) / zScale, py = (my - zY) / zScale;
   zScale = s;
   zX = mx - s * px; zY = my - s * py;
@@ -1967,6 +1984,7 @@ function wire() {
     if (e.target.closest('button')) { g = null; return; }
     const t = e.touches;
     if (t.length >= 2) {
+      zoomBase();
       g = { mode: 'pinch', d0: dist(t[0], t[1]), s0: zScale, pinched: true,
             m0x: (t[0].clientX + t[1].clientX) / 2, m0y: (t[0].clientY + t[1].clientY) / 2, x0: zX, y0: zY };
     } else if (t.length === 1) {
