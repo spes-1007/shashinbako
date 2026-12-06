@@ -97,8 +97,9 @@
   #viewer .vtop { position: absolute; top: 0; left: 0; right: 0; z-index: 2; display: flex; align-items: center; gap: 8px;
     padding: calc(8px + var(--safe-top)) 12px 18px; background: linear-gradient(rgba(0,0,0,.65), rgba(0,0,0,0)); transition: opacity .2s; }
   #viewer .vname { flex: 1; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 1px 3px #000; }
-  #viewer .vimgwrap { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; touch-action: pan-y; }
-  #viewer img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  #viewer .vimgwrap { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; touch-action: none; }
+  #viewer img { max-width: 100%; max-height: 100%; object-fit: contain; transform-origin: center center; will-change: transform; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  #viewer img.zoomanim { transition: transform .2s; }
   #viewer .vnav { position: absolute; top: 50%; transform: translateY(-50%); z-index: 2; background: rgba(0,0,0,.35);
     border-radius: 50%; width: 44px; height: 44px; padding: 0; font-size: 20px; transition: opacity .2s; }
   #viewer .vprev { left: 8px; } #viewer .vnext { right: 8px; }
@@ -865,6 +866,48 @@ let viewUrl = null;
 let viewToken = 0;
 const linkCache = new Map();
 
+// ===== 一枚で見る画面の拡大 =====
+// 指二本でつまむ/ダブルタップで拡大。拡大中は指一本で動かせる(マウスはダブルクリック・ホイール・ドラッグ)
+const ZOOM_MAX = 5;
+const ZOOM_TAP = 2.5;
+let zScale = 1, zX = 0, zY = 0;
+
+function zoomApply(anim) {
+  const img = $('vImg');
+  img.classList.toggle('zoomanim', !!anim);
+  img.style.transform = zScale === 1 && zX === 0 && zY === 0 ? '' : 'translate(' + zX + 'px,' + zY + 'px) scale(' + zScale + ')';
+}
+function zoomReset(anim) {
+  zScale = 1; zX = 0; zY = 0;
+  zoomApply(anim);
+}
+// 写真が画面からはみ出しすぎないように、動かせる範囲をおさえる
+function zoomClamp() {
+  const img = $('vImg');
+  const wrap = $('vWrap');
+  const maxX = Math.max(0, (img.offsetWidth * zScale - wrap.clientWidth) / 2);
+  const maxY = Math.max(0, (img.offsetHeight * zScale - wrap.clientHeight) / 2);
+  zX = Math.min(maxX, Math.max(-maxX, zX));
+  zY = Math.min(maxY, Math.max(-maxY, zY));
+}
+// 画面上の点(cx, cy)を動かさずに、倍率を s にする
+function zoomTo(s, cx, cy, anim) {
+  const r = $('vWrap').getBoundingClientRect();
+  const mx = cx - (r.left + r.width / 2);
+  const my = cy - (r.top + r.height / 2);
+  s = Math.min(ZOOM_MAX, Math.max(1, s));
+  const px = (mx - zX) / zScale, py = (my - zY) / zScale;
+  zScale = s;
+  zX = mx - s * px; zY = my - s * py;
+  if (zScale <= 1.01) { zScale = 1; zX = 0; zY = 0; }
+  zoomClamp();
+  zoomApply(anim);
+}
+function zoomToggleAt(cx, cy) {
+  if (zScale > 1) zoomReset(true);
+  else zoomTo(ZOOM_TAP, cx, cy, true);
+}
+
 async function openViewer(id) {
   viewIndex = shown.findIndex((f) => f.id === id);
   if (viewIndex < 0) return;
@@ -876,6 +919,7 @@ async function openViewer(id) {
 async function showViewImage() {
   const f = shown[viewIndex];
   const my = ++viewToken;
+  zoomReset(false);
   $('vName').textContent = f.name;
   const t = tagsOf(f.id);
   $('vTags').textContent = t.length ? 'タグ:' + t.join('、') : 'タグなし';
@@ -929,6 +973,7 @@ async function showViewImage() {
 function closeViewer() {
   viewToken++;
   $('viewer').classList.add('hidden');
+  zoomReset(false);
   $('vImg').src = '';
   if (viewUrl) { URL.revokeObjectURL(viewUrl); viewUrl = null; }
   document.body.style.overflow = '';
@@ -1912,25 +1957,117 @@ function wire() {
   $('vClose').addEventListener('click', closeViewer);
   $('vPrev').addEventListener('click', () => viewStep(-1));
   $('vNext').addEventListener('click', () => viewStep(1));
-  let sx = null, sy = null;
-  $('vWrap').addEventListener('touchstart', (e) => { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });
-  $('vWrap').addEventListener('touchend', (e) => {
-    if (sx === null) return;
-    const dx = e.changedTouches[0].clientX - sx;
-    const dy = e.changedTouches[0].clientY - sy;
-    sx = null;
+  // 指での操作:左右になぞると前後の写真、下になぞると閉じる、一回タップで文字やボタンを出す/消す、
+  // ダブルタップで拡大/元に戻す、二本指でつまんで拡大。拡大中は一本指で写真を動かす
+  const vw = $('vWrap');
+  let g = null;            // いまの指の動き
+  let lastTap = 0, lastTapX = 0, lastTapY = 0, tapTimer = null;
+  const dist = (a, b) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+  vw.addEventListener('touchstart', (e) => {
+    if (e.target.closest('button')) { g = null; return; }
+    const t = e.touches;
+    if (t.length >= 2) {
+      g = { mode: 'pinch', d0: dist(t[0], t[1]), s0: zScale, pinched: true,
+            m0x: (t[0].clientX + t[1].clientX) / 2, m0y: (t[0].clientY + t[1].clientY) / 2, x0: zX, y0: zY };
+    } else if (t.length === 1) {
+      g = { mode: zScale > 1 ? 'pan' : 'swipe', sx: t[0].clientX, sy: t[0].clientY, x0: zX, y0: zY,
+            pinched: g && g.pinched && e.timeStamp - (g.endAt || 0) < 400 };
+    }
+  }, { passive: false });
+  vw.addEventListener('touchmove', (e) => {
+    if (!g) return;
+    const t = e.touches;
+    e.preventDefault();
+    if (g.mode === 'pinch' && t.length >= 2) {
+      const mx = (t[0].clientX + t[1].clientX) / 2, my = (t[0].clientY + t[1].clientY) / 2;
+      // つまんだ真ん中の点が指についてくるようにする
+      const r = vw.getBoundingClientRect();
+      const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+      const s = Math.min(ZOOM_MAX, Math.max(1, g.s0 * dist(t[0], t[1]) / g.d0));
+      const px = (g.m0x - cx - g.x0) / g.s0, py = (g.m0y - cy - g.y0) / g.s0;
+      zScale = s;
+      zX = (mx - cx) - s * px; zY = (my - cy) - s * py;
+      zoomClamp();
+      zoomApply(false);
+    } else if (g.mode === 'pan' && t.length === 1) {
+      zX = g.x0 + (t[0].clientX - g.sx);
+      zY = g.y0 + (t[0].clientY - g.sy);
+      zoomClamp();
+      zoomApply(false);
+    }
+  }, { passive: false });
+  vw.addEventListener('touchend', (e) => {
+    if (!g) return;
+    if (g.mode === 'pinch') {
+      if (e.touches.length === 0) {
+        if (zScale < 1.05) zoomReset(true);
+        g = { mode: 'none', pinched: true, endAt: e.timeStamp };
+      } else if (e.touches.length === 1) {
+        // 指が一本残ったら、そのまま動かすほうへ
+        g = { mode: zScale > 1 ? 'pan' : 'none', sx: e.touches[0].clientX, sy: e.touches[0].clientY, x0: zX, y0: zY, pinched: true };
+      }
+      e.preventDefault();
+      return;
+    }
+    if (e.touches.length) return;
+    const c = e.changedTouches[0];
+    const dx = c.clientX - (g.sx || 0), dy = c.clientY - (g.sy || 0);
+    const mode = g.mode, pinched = g.pinched;
+    g = null;
+    e.preventDefault();   // このあとのクリックや、Safari自体の拡大が動かないようにする
+    if (pinched || mode === 'none') return;
+    const isTap = Math.abs(dx) < 10 && Math.abs(dy) < 10;
+    if (isTap) {
+      const now = e.timeStamp;
+      if (now - lastTap < 300 && Math.hypot(c.clientX - lastTapX, c.clientY - lastTapY) < 40) {
+        // ダブルタップ:拡大/元に戻す(一回目のタップの「文字を消す」は取りやめ)
+        clearTimeout(tapTimer); tapTimer = null; lastTap = 0;
+        zoomToggleAt(c.clientX, c.clientY);
+      } else {
+        lastTap = now; lastTapX = c.clientX; lastTapY = c.clientY;
+        clearTimeout(tapTimer);
+        tapTimer = setTimeout(() => { tapTimer = null; $('viewer').classList.toggle('uioff'); }, 300);
+      }
+      return;
+    }
+    if (mode !== 'swipe') return;   // 拡大中に動かしたときは、前後に移ったり閉じたりしない
     if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) viewStep(dx < 0 ? 1 : -1);
     else if (dy > 90 && Math.abs(dy) > Math.abs(dx)) closeViewer();
-    else if (Math.abs(dx) < 10 && Math.abs(dy) < 10 && !e.target.closest('button')) {
-      e.preventDefault();   // このあとのクリックで二回切り替わらないようにする
-      $('viewer').classList.toggle('uioff');
+  }, { passive: false });
+  vw.addEventListener('touchcancel', () => { g = null; });
+
+  // マウスのとき:クリックで文字やボタンを出す/消す、ダブルクリックで拡大、ホイールで拡大縮小、拡大中はドラッグで動かす
+  let md = null, clickTimer = null;
+  vw.addEventListener('mousedown', (e) => {
+    if (e.button !== 0 || e.target.closest('button')) return;
+    md = { sx: e.clientX, sy: e.clientY, x0: zX, y0: zY, moved: false };
+    e.preventDefault();
+  });
+  window.addEventListener('mousemove', (e) => {
+    if (!md) return;
+    if (Math.abs(e.clientX - md.sx) + Math.abs(e.clientY - md.sy) > 4) md.moved = true;
+    if (zScale > 1 && md.moved) {
+      zX = md.x0 + (e.clientX - md.sx); zY = md.y0 + (e.clientY - md.sy);
+      zoomClamp(); zoomApply(false);
     }
   });
-  // マウスのとき:写真をクリックで、上下の文字やボタンを出す/消す
-  $('vWrap').addEventListener('click', (e) => {
+  window.addEventListener('mouseup', () => { setTimeout(() => { md = null; }, 0); });
+  vw.addEventListener('click', (e) => {
     if (e.target.closest('button')) return;
-    $('viewer').classList.toggle('uioff');
+    if (md && md.moved) return;
+    if (e.detail >= 2) return;
+    clearTimeout(clickTimer);
+    clickTimer = setTimeout(() => { $('viewer').classList.toggle('uioff'); }, 250);
   });
+  vw.addEventListener('dblclick', (e) => {
+    if (e.target.closest('button')) return;
+    clearTimeout(clickTimer);
+    zoomToggleAt(e.clientX, e.clientY);
+  });
+  vw.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    zoomTo(zScale * Math.exp(-e.deltaY * 0.002), e.clientX, e.clientY, false);
+  }, { passive: false });
   document.addEventListener('keydown', (e) => {
     if ($('viewer').classList.contains('hidden')) return;
     if (e.key === 'ArrowLeft') viewStep(-1);
