@@ -129,6 +129,17 @@
   .tagitem.some .box { border-color: var(--accent); color: var(--accent); }
   .tagitem .name { flex: 1; }
   .tagitem .state { color: var(--sub); font-size: 12px; }
+  /* タグの整理 */
+  .tmsort { display: flex; gap: 6px; margin: 4px 0 8px; }
+  .tmsort button { flex: 1; padding: 8px 0; font-size: 14px; }
+  .tmsort button.on { background: var(--accent); color: #fff; font-weight: 600; }
+  .tmrow { background: var(--panel2); border-radius: 10px; }
+  .tmrow .tagitem { background: transparent; }
+  .tmrow .sim { font-size: 11px; color: var(--accent); margin-left: 6px; }
+  .tmedit { padding: 0 12px 12px; }
+  .tmedit input { width: 100%; }
+  .tmedit .actions { margin-top: 8px; }
+  .okmsg { color: var(--sub); line-height: 1.6; margin-top: 8px; }
 </style>
 </head>
 <body>
@@ -241,6 +252,18 @@
   </div>
 </div>
 
+<!-- タグの整理 -->
+<div id="tagManSheet" class="sheetbg hidden">
+  <div class="sheet">
+    <h2>タグの整理</h2>
+    <div class="tmsort"><button id="tmSortCount">枚数順</button><button id="tmSortName">名前順</button></div>
+    <div class="taglist" id="tmList"></div>
+    <div class="msg" id="tmMsg"></div>
+    <div class="okmsg" id="tmOk"></div>
+    <div class="actions"><button id="tmClose">閉じる</button></div>
+  </div>
+</div>
+
 <!-- 設定 -->
 <div id="settingsSheet" class="sheetbg hidden">
   <div class="sheet">
@@ -261,6 +284,9 @@
     <div class="note">写しを持つと、電波がなくても見られて、開くのも速くなります。ホーム画面の写真箱で使ってください(Safariで開いたほうとは、別にしまわれます)。消しても、ドロップボックスの写真は消えません。</div>
     <div class="note" style="margin-top:16px">ドロップボックスの登録画面の「リダイレクト先」に入れる文字</div>
     <div class="uri" id="settingsUri"></div>
+    <div class="actions">
+      <button id="tagManBtn">タグの整理</button>
+    </div>
     <div class="actions">
       <button id="reloadBtn">一覧を読み込み直す</button>
     </div>
@@ -1275,6 +1301,116 @@ async function saveTagDraft() {
   }
 }
 
+
+// ===== タグの整理（名前を変える・まとめる・消す） =====
+// 写真そのものには触らず、タグの記録ファイルだけを書き換える
+let tmSort = 'count', tmOpen = null, tmDelArm = null;
+function tagCounts() {
+  const c = {};
+  for (const id of Object.keys(tagsData.tags)) tagsData.tags[id].forEach((t) => { c[t] = (c[t] || 0) + 1; });
+  return c;
+}
+// ひらがな/カタカナ・全角/半角・大文字/小文字の違いをならした形（打ち間違いで分かれたタグを見つける用）
+function tagKey(t) {
+  return t.normalize('NFKC').toLowerCase().replace(/[ぁ-ゖ]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) + 0x60)).replace(/\s+/g, '');
+}
+function openTagMan() {
+  if (tagsBroken) { setStatus('タグの記録ファイルが読めないので、タグは整理できません。', true); return; }
+  tmOpen = null; tmDelArm = null;
+  $('tmMsg').textContent = ''; $('tmOk').textContent = '';
+  closeSheet('settingsSheet');
+  renderTagMan();
+  openSheet('tagManSheet');
+}
+function renderTagMan() {
+  $('tmSortCount').classList.toggle('on', tmSort === 'count');
+  $('tmSortName').classList.toggle('on', tmSort === 'name');
+  const box = $('tmList');
+  box.textContent = '';
+  const cnt = tagCounts();
+  const names = Object.keys(cnt).sort((a, b) => tmSort === 'count' ? (cnt[b] - cnt[a]) || a.localeCompare(b, 'ja') : a.localeCompare(b, 'ja'));
+  if (!names.length) {
+    const d = document.createElement('div'); d.className = 'note'; d.textContent = 'まだタグがありません。';
+    box.appendChild(d); return;
+  }
+  const groups = {};
+  names.forEach((t) => { const k = tagKey(t); (groups[k] = groups[k] || []).push(t); });
+  names.forEach((t) => {
+    const wrap = document.createElement('div'); wrap.className = 'tmrow';
+    const row = document.createElement('div'); row.className = 'tagitem';
+    const nm = document.createElement('div'); nm.className = 'name'; nm.textContent = t;
+    const sims = groups[tagKey(t)].filter((x) => x !== t);
+    if (sims.length) { const s = document.createElement('span'); s.className = 'sim'; s.textContent = '似たタグ:' + sims.join('、'); nm.appendChild(s); }
+    const st = document.createElement('div'); st.className = 'state'; st.textContent = cnt[t] + '枚';
+    row.append(nm, st);
+    row.addEventListener('click', () => { if (busy) return; tmOpen = tmOpen === t ? null : t; tmDelArm = null; $('tmMsg').textContent = ''; renderTagMan(); });
+    wrap.appendChild(row);
+    if (tmOpen === t) {
+      const ed = document.createElement('div'); ed.className = 'tmedit';
+      const inp = document.createElement('input'); inp.type = 'text'; inp.value = t; inp.autocomplete = 'off'; inp.setAttribute('aria-label', 'タグの新しい名前');
+      const acts = document.createElement('div'); acts.className = 'actions';
+      const rn = document.createElement('button'); rn.className = 'primary';
+      const del = document.createElement('button'); del.className = 'danger';
+      const label = () => {
+        const v = inp.value.trim();
+        rn.textContent = (v && v !== t && cnt[v]) ? '「' + v + '」にまとめる' : '名前を変える';
+        rn.disabled = !v || v === t;
+      };
+      label();
+      inp.addEventListener('input', label);
+      inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (!rn.disabled) rn.click(); } });
+      del.textContent = tmDelArm === t ? 'もう一度押すと消えます(' + cnt[t] + '枚から外す)' : 'このタグを消す';
+      rn.addEventListener('click', () => tagManApply('rename', t, inp.value.trim()));
+      del.addEventListener('click', () => { if (tmDelArm === t) tagManApply('delete', t); else { tmDelArm = t; renderTagMan(); } });
+      acts.append(del, rn);
+      const note = document.createElement('div'); note.className = 'note';
+      note.textContent = sims.length ? '似たタグの名前にすると、ひとつにまとまります。' : 'ほかのタグと同じ名前にすると、ひとつにまとまります。';
+      ed.append(inp, acts, note);
+      wrap.appendChild(ed);
+    }
+    box.appendChild(wrap);
+  });
+}
+async function tagManApply(op, from, to) {
+  if (busy) return;
+  if (op === 'rename' && to.length > 30) { $('tmMsg').textContent = 'タグは30文字までにしてください。'; return; }
+  busy = true;
+  $('tmMsg').textContent = ''; $('tmOk').textContent = '保存しています…';
+  $('tagManSheet').querySelectorAll('button,input').forEach((b) => { b.disabled = true; });
+  const backup = JSON.parse(JSON.stringify(tagsData));
+  try {
+    // ほかの端末で付けたタグを消さないように、書き換える直前に最新の記録を読み直す
+    await loadTags();
+    if (tagsBroken) { const e = new Error(); e.userMessage = 'タグの記録ファイルが読めない状態なので、壊さないように止めました。'; throw e; }
+    const merged = op === 'rename' && Object.values(tagsData.tags).some((a) => a.includes(to));
+    let n = 0;
+    for (const id of Object.keys(tagsData.tags)) {
+      const arr = tagsData.tags[id];
+      if (!arr.includes(from)) continue;
+      n++;
+      let next = arr.filter((x) => x !== from);
+      if (op === 'rename' && !next.includes(to)) next = arr.map((x) => x === from ? to : x).filter((x, i, a) => a.indexOf(x) === i);
+      if (next.length) tagsData.tags[id] = next; else delete tagsData.tags[id];
+    }
+    await saveTags();
+    if (localOn) localPut('meta', 'tags', tagsData);
+    if (filterTag === from) filterTag = op === 'rename' ? to : null;
+    tmOpen = op === 'rename' ? to : null; tmDelArm = null;
+    $('tmOk').textContent = op === 'delete' ? '「' + from + '」を消しました(' + n + '枚から外しました)。'
+      : merged ? '「' + from + '」を「' + to + '」にまとめました(' + n + '枚)。' : '「' + from + '」を「' + to + '」に変えました(' + n + '枚)。';
+    render();
+  } catch (e) {
+    tagsData = backup;
+    $('tmOk').textContent = '';
+    if (e instanceof AuthError) { closeSheet('tagManSheet'); handleError(e); }
+    else $('tmMsg').textContent = errText(e);
+  } finally {
+    busy = false;
+    $('tagManSheet').querySelectorAll('button,input').forEach((b) => { b.disabled = false; });
+    if (!$('tagManSheet').classList.contains('hidden')) renderTagMan();
+  }
+}
+
 // ===== フォルダ =====
 function updateTitle() {
   $('titleText').textContent = curPath ? curName : '写真箱';
@@ -1935,6 +2071,10 @@ function wire() {
   $('tagOk').addEventListener('click', saveTagDraft);
 
   $('settingsBtn').addEventListener('click', () => { updateLocalInfo(); openSheet('settingsSheet'); });
+  $('tagManBtn').addEventListener('click', openTagMan);
+  $('tmSortCount').addEventListener('click', () => { tmSort = 'count'; renderTagMan(); });
+  $('tmSortName').addEventListener('click', () => { tmSort = 'name'; renderTagMan(); });
+  $('tmClose').addEventListener('click', () => closeSheet('tagManSheet'));
   $('localToggle').addEventListener('click', () => {
     localOn = !localOn;
     store.set('local', localOn ? '1' : '0');
