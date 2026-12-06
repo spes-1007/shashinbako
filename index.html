@@ -46,7 +46,9 @@
     -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
     padding: calc(8px + var(--safe-top)) 12px 8px; }
   .toprow { display: flex; align-items: center; gap: 6px; }
-  .toprow h1 { font-size: 22px; margin: 0; flex: 1; }
+  .toprow h1 { font-size: 22px; margin: 0; flex: 1; min-width: 0; display: flex; align-items: baseline; }
+  .toprow h1 #titleText { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .toprow h1 .ver { flex: none; font-size: 11px; font-weight: 400; color: var(--sub); margin-left: 8px; }
   .toprow button { padding: 8px 12px; }
   .searchrow { margin-top: 8px; }
   .chips { display: flex; gap: 8px; overflow-x: auto; padding: 8px 0 2px; scrollbar-width: none; }
@@ -176,7 +178,7 @@
   <header>
     <div class="toprow">
       <button class="plain hidden" id="backBtn" aria-label="戻る">‹</button>
-      <h1 id="titleText">写真箱</h1>
+      <h1><span id="titleText">写真箱</span><span class="ver" id="ver"></span></h1>
       <button id="addBtn" aria-label="写真を追加">＋ 追加</button>
       <button id="selectBtn">選択</button>
       <button id="settingsBtn" aria-label="設定">⚙</button>
@@ -352,6 +354,9 @@
 <input type="file" id="picker" accept="image/*" multiple class="hidden">
 
 <script>
+// 版の表記（GitHubに上げるたびに日時を書き換える）
+const APP_VER = '12/6 23:43';
+document.getElementById('ver').textContent = APP_VER + '版';
 'use strict';
 
 // ===== 定数 =====
