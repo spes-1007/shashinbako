@@ -1,6 +1,5 @@
 // 写真箱:電波がないときでも、写真箱の画面そのものを開けるようにする係
 // 画面(index.html)は、電波があれば毎回新しいものを取り、なければしまってあるものを出す
-// 2026-12-06:GitHub から写真箱に自動で届くかの確かめ(動きには関係なし)
 const CACHE = 'photobox-shell-v1';
 
 self.addEventListener('install', (e) => {
