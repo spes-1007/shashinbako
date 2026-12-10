@@ -355,7 +355,7 @@
 
 <script>
 // 版の表記（GitHubに上げるたびに日時を書き換える）
-const APP_VER = '12/6 23:43';
+const APP_VER = '12/10 13:05';
 document.getElementById('ver').textContent = APP_VER + '版';
 'use strict';
 
@@ -893,9 +893,7 @@ async function pumpThumbs() {
 
 // ===== 大きく見る =====
 let viewIndex = -1;
-let viewUrl = null;
 let viewToken = 0;
-const linkCache = new Map();
 
 // ===== 一枚で見る画面の拡大 =====
 // 指二本でつまむ/ダブルタップで拡大。拡大中は指一本で動かせる(マウスはダブルクリック・ホイール・ドラッグ)
@@ -906,6 +904,7 @@ let zBaseW = 0, zBaseH = 0;   // 拡大していないときの写真の大き�
 
 // 拡大は「縮小した絵を引きのばす」のではなく、写真そのものを大きく描き直す(ぼやけないように)
 function zoomBase() {
+  vUseFull();
   if (zScale === 1 || !zBaseW) {
     const img = $('vImg');
     zBaseW = img.offsetWidth; zBaseH = img.offsetHeight;
@@ -915,7 +914,8 @@ function zoomApply(anim) {
   const img = $('vImg');
   img.classList.toggle('zoomanim', !!anim);
   if (zScale === 1 && zX === 0 && zY === 0) {
-    img.style.width = img.style.height = img.style.maxWidth = img.style.maxHeight = img.style.transform = '';
+    img.style.transform = '';
+    vFit();
     return;
   }
   img.style.maxWidth = img.style.maxHeight = 'none';
@@ -964,6 +964,97 @@ async function openViewer(id) {
   await showViewImage();
 }
 
+// ===== 一枚で見る画面の写真の用意 =====
+// 開くたびに大きさが変わってがくっとしないように、写真はいつも縦横の比から画面に合わせた大きさで出す。
+// ふだんは画面の大きさに縮めた絵を見せ(軽い)、拡大を始めたときだけ元の写真に差し替える。
+// 前後の1枚ずつも裏で用意しておき、めくったらすぐ出す
+const vCache = new Map(); // id → { p, full: 元の写真のURL, screen: 画面用のURL, w, h }
+let vCurrent = null;      // いま出している写真の用意
+let vRatio = 0;           // いまの写真の 横÷縦
+function vScreenMax() {
+  return Math.min(2560, Math.round(Math.max(innerWidth, innerHeight) * Math.min(3, window.devicePixelRatio || 1)));
+}
+async function vGetBlob(f) {
+  const lb = await localGet('blobs', f.id);
+  if (lb) return lb;
+  if (offline) throw new Error('電波がなく、この写真の写しもまだありません。');
+  const r = await dbx('content', 'files/download', { arg: { path: f.id }, raw: true });
+  return await r.blob();
+}
+function vPrepare(f) {
+  let c = vCache.get(f.id);
+  if (c) return c.p;
+  c = { id: f.id };
+  vCache.set(f.id, c);
+  c.p = (async () => {
+    const blob = await vGetBlob(f);
+    if (c.dead) throw new Error('dead');
+    c.full = URL.createObjectURL(blob);
+    const im = new Image();
+    im.src = c.full;
+    await im.decode();
+    if (c.dead) throw new Error('dead');
+    c.w = im.naturalWidth; c.h = im.naturalHeight;
+    const sc = Math.min(1, vScreenMax() / Math.max(c.w, c.h));
+    if (sc >= 0.9) { c.screen = c.full; return c; }
+    try {
+      const cv = document.createElement('canvas');
+      cv.width = Math.round(c.w * sc); cv.height = Math.round(c.h * sc);
+      const cx = cv.getContext('2d');
+      cx.imageSmoothingQuality = 'high';
+      cx.drawImage(im, 0, 0, cv.width, cv.height);
+      const sb = await new Promise((res) => cv.toBlob(res, 'image/jpeg', 0.92));
+      cv.width = cv.height = 0;
+      if (c.dead) throw new Error('dead');
+      if (!sb) { c.screen = c.full; return c; }
+      const su = URL.createObjectURL(sb);
+      const s2 = new Image();
+      s2.src = su;
+      try { await s2.decode(); } catch (e) {}
+      if (c.dead) { URL.revokeObjectURL(su); throw new Error('dead'); }
+      c.screen = su;
+    } catch (e) {
+      if (e.message === 'dead') throw e;
+      c.screen = c.full;
+    }
+    return c;
+  })();
+  c.p.catch(() => { if (vCache.get(f.id) === c) vCache.delete(f.id); vFree(c); });
+  return c.p;
+}
+function vFree(c) {
+  c.dead = true;
+  if (c.screen && c.screen !== c.full) URL.revokeObjectURL(c.screen);
+  if (c.full) URL.revokeObjectURL(c.full);
+  c.screen = c.full = null;
+}
+// いまの写真と前後1枚以外は片づける(iPhoneのメモリを使いすぎないように)
+function vTrim() {
+  const keep = new Set();
+  for (let i = viewIndex - 1; i <= viewIndex + 1; i++) if (shown[i]) keep.add(shown[i].id);
+  for (const [id, c] of vCache) if (!keep.has(id)) { vCache.delete(id); vFree(c); }
+}
+function vClearAll() { for (const c of vCache.values()) vFree(c); vCache.clear(); vCurrent = null; }
+// 拡大していないときの大きさを、縦横の比から決める(縮小画像→画面用→元の写真と替わっても大きさが変わらない)
+function vFit() {
+  if (zScale !== 1 || zX || zY) return;
+  const img = $('vImg');
+  const r = vRatio || (img.naturalWidth && img.naturalHeight ? img.naturalWidth / img.naturalHeight : 0);
+  if (!r) return;
+  const W = $('vWrap').clientWidth, H = $('vWrap').clientHeight;
+  if (!W || !H) return;
+  let w = W, h = W / r;
+  if (h > H) { h = H; w = H * r; }
+  img.style.maxWidth = img.style.maxHeight = 'none';
+  img.style.width = w + 'px';
+  img.style.height = h + 'px';
+}
+// 拡大を始めたら、ぼやけないように元の写真に差し替える
+function vUseFull() {
+  const c = vCurrent;
+  if (c && c.full && !c.dead && $('vImg').src !== c.full) $('vImg').src = c.full;
+}
+
 async function showViewImage() {
   const f = shown[viewIndex];
   const my = ++viewToken;
@@ -974,47 +1065,49 @@ async function showViewImage() {
   $('vPrev').classList.toggle('hidden', viewIndex <= 0);
   $('vNext').classList.toggle('hidden', viewIndex >= shown.length - 1);
   const img = $('vImg');
-  const th = thumbs.get(f.id);
-  img.src = th || '';
-  img.classList.toggle('hidden', !th);
-  $('vLoading').classList.remove('hidden');
-  $('vLoading').textContent = '読み込み中…';
-  const lb = await localGet('blobs', f.id);
-  if (my !== viewToken) return;
-  if (lb) {
-    if (viewUrl) URL.revokeObjectURL(viewUrl);
-    viewUrl = URL.createObjectURL(lb);
-    img.onerror = null;
-    img.src = viewUrl;
+  const c0 = vCache.get(f.id);
+  vCurrent = null;
+  vRatio = c0 && c0.w ? c0.w / c0.h : 0;
+  if (c0 && c0.screen) {
+    // もう用意できている:そのまま出す
+    vCurrent = c0;
+    img.style.visibility = '';
+    img.src = c0.screen;
     img.classList.remove('hidden');
     $('vLoading').classList.add('hidden');
-    return;
+    vFit();
+  } else {
+    const th = thumbs.get(f.id);
+    // 縦横の比がまだわからないときは、読み込めて大きさを合わせるまで隠しておく
+    img.style.visibility = vRatio ? '' : 'hidden';
+    img.src = th || '';
+    img.classList.toggle('hidden', !th);
+    $('vLoading').classList.remove('hidden');
+    $('vLoading').textContent = '読み込み中…';
+    vFit();
   }
-  if (offline) { $('vLoading').textContent = '電波がなく、この写真の写しもまだありません。'; return; }
+  vTrim();
   try {
-    let link = linkCache.get(f.id);
-    if (!link || link.until < Date.now()) {
-      const r = await dbx('api', 'files/get_temporary_link', { json: { path: f.id } });
-      link = { url: r.link, until: Date.now() + 3 * 60 * 60 * 1000 };
-      linkCache.set(f.id, link);
-    }
+    const c = await vPrepare(f);
     if (my !== viewToken) return;
-    const full = new Image();
-    full.onload = () => {
-      if (my !== viewToken) return;
-      img.src = link.url;
-      img.classList.remove('hidden');
-      $('vLoading').classList.add('hidden');
-    };
-    full.onerror = () => {
-      if (my !== viewToken) return;
-      $('vLoading').textContent = 'この写真は大きく表示できませんでした。';
-    };
-    full.src = link.url;
+    vCurrent = c;
+    vRatio = c.w / c.h;
+    vFit();
+    if (img.src !== c.screen) img.src = c.screen;
+    img.classList.remove('hidden');
+    $('vLoading').classList.add('hidden');
   } catch (e) {
     if (my !== viewToken) return;
-    $('vLoading').textContent = errText(e);
-    if (e instanceof AuthError) { closeViewer(); handleError(e); }
+    if (e instanceof AuthError) { closeViewer(); handleError(e); return; }
+    $('vLoading').classList.remove('hidden');
+    $('vLoading').textContent = (e instanceof Error && e.message.startsWith('電波')) ? e.message
+      : (e && e.name === 'EncodingError') ? 'この写真は大きく表示できませんでした。' : errText(e);
+    return;
+  }
+  // 前後の写真も裏で用意しておく(次にめくったときすぐ出るように)
+  for (const d of [1, -1]) {
+    const n = shown[viewIndex + d];
+    if (n) vPrepare(n).catch(() => {});
   }
 }
 
@@ -1023,7 +1116,7 @@ function closeViewer() {
   $('viewer').classList.add('hidden');
   zoomReset(false);
   $('vImg').src = '';
-  if (viewUrl) { URL.revokeObjectURL(viewUrl); viewUrl = null; }
+  vClearAll();
   document.body.style.overflow = '';
 }
 
@@ -2117,6 +2210,9 @@ function wire() {
   });
 
   $('vClose').addEventListener('click', closeViewer);
+  $('vImg').addEventListener('load', () => { vFit(); $('vImg').style.visibility = ''; });
+  $('vImg').addEventListener('error', () => { $('vImg').style.visibility = ''; });
+  window.addEventListener('resize', () => vFit());
   $('vPrev').addEventListener('click', () => viewStep(-1));
   $('vNext').addEventListener('click', () => viewStep(1));
   // 指での操作:左右になぞると前後の写真、下になぞると閉じる、一回タップで文字やボタンを出す/消す、
