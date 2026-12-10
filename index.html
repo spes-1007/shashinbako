@@ -46,10 +46,11 @@
     -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
     padding: calc(8px + var(--safe-top)) 12px 8px; }
   .toprow { display: flex; align-items: center; gap: 6px; }
-  .toprow h1 { font-size: 22px; margin: 0; flex: 1; min-width: 0; display: flex; align-items: baseline; }
+  .toprow h1 { font-size: 22px; margin: 0; flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; line-height: 1.15; }
   .toprow h1 #titleText { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .toprow h1 .ver { flex: none; font-size: 11px; font-weight: 400; color: var(--sub); margin-left: 8px; }
-  .toprow button { padding: 8px 12px; }
+  .toprow h1 #titleText { max-width: 100%; }
+  .toprow h1 .ver { flex: none; font-size: 10px; font-weight: 400; color: var(--sub); white-space: nowrap; }
+  .toprow button { padding: 8px 10px; }
   .searchrow { margin-top: 8px; }
   .chips { display: flex; gap: 8px; overflow-x: auto; padding: 8px 0 2px; scrollbar-width: none; }
   .chips::-webkit-scrollbar { display: none; }
@@ -102,6 +103,8 @@
   #viewer .vimgwrap { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; touch-action: none; }
   #viewer img { max-width: 100%; max-height: 100%; object-fit: contain; flex: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
   #viewer img.zoomanim { transition: transform .2s, width .2s, height .2s; }
+  #viewer img.slideanim { transition: transform .22s ease-out; }
+  #viewer #vPeek { position: absolute; left: 50%; top: 50%; pointer-events: none; }
   #viewer .vnav { position: absolute; top: 50%; transform: translateY(-50%); z-index: 2; background: rgba(0,0,0,.35);
     border-radius: 50%; width: 44px; height: 44px; padding: 0; font-size: 20px; transition: opacity .2s; }
   #viewer .vprev { left: 8px; } #viewer .vnext { right: 8px; }
@@ -180,6 +183,7 @@
       <button class="plain hidden" id="backBtn" aria-label="戻る">‹</button>
       <h1><span id="titleText">写真箱</span><span class="ver" id="ver"></span></h1>
       <button id="addBtn" aria-label="写真を追加">＋ 追加</button>
+      <button id="tagTopBtn">タグ</button>
       <button id="selectBtn">選択</button>
       <button id="settingsBtn" aria-label="設定">⚙</button>
     </div>
@@ -209,6 +213,7 @@
   <div class="vimgwrap" id="vWrap">
     <div class="vloading" id="vLoading">読み込み中…</div>
     <img id="vImg" alt="">
+    <img id="vPeek" class="hidden" alt="">
     <button class="vnav vprev" id="vPrev" aria-label="前の写真">‹</button>
     <button class="vnav vnext" id="vNext" aria-label="次の写真">›</button>
   </div>
@@ -257,7 +262,12 @@
 <!-- タグの整理 -->
 <div id="tagManSheet" class="sheetbg hidden">
   <div class="sheet">
-    <h2>タグの整理</h2>
+    <h2>タグ</h2>
+    <div class="row">
+      <input type="text" id="tmNewInput" placeholder="新しいタグ(例:ネタ)" autocomplete="off">
+      <button id="tmNewBtn" style="flex:none">作る</button>
+    </div>
+    <div class="note">写真を選ばなくても、先にタグだけ作っておけます。写真に付けるときは「選択」→写真を選ぶ→「タグ」です。</div>
     <div class="tmsort"><button id="tmSortCount">枚数順</button><button id="tmSortName">名前順</button></div>
     <div class="taglist" id="tmList"></div>
     <div class="msg" id="tmMsg"></div>
@@ -355,7 +365,7 @@
 
 <script>
 // 版の表記（GitHubに上げるたびに日時を書き換える）
-const APP_VER = '12/10 13:05';
+const APP_VER = '12/10 13:40';
 document.getElementById('ver').textContent = APP_VER + '版';
 'use strict';
 
@@ -378,7 +388,7 @@ const store = {
 // ===== 状態 =====
 let files = [];            // 写真ファイルの情報(ドロップボックスのメタデータ)
 let allNamesLower = new Set(); // フォルダ内の全ての名前(小文字)
-let tagsData = { version: 1, tags: {} }; // ファイルID → タグ配列
+let tagsData = { version: 1, tags: {}, list: [] }; // tags: ファイルID → タグ配列 / list: 先に作っておいたタグの名前
 let tagsBroken = false;    // タグファイルが読めなかったとき、上書きして壊さないための印
 let filterTag = null;      // null=すべて, '\u0000none'=タグなし, それ以外=タグ名
 let searchText = '';
@@ -589,7 +599,7 @@ async function loadTags() {
     try { j = JSON.parse(txt); } catch (e) { j = null; }
     if (!j || typeof j !== 'object' || typeof j.tags !== 'object' || j.tags === null) {
       tagsBroken = true;
-      tagsData = { version: 1, tags: {} };
+      tagsData = { version: 1, tags: {}, list: [] };
       return;
     }
     const clean = {};
@@ -597,10 +607,11 @@ async function loadTags() {
       const arr = Array.isArray(j.tags[id]) ? j.tags[id].filter((t) => typeof t === 'string' && t) : [];
       if (arr.length) clean[id] = Array.from(new Set(arr));
     }
-    tagsData = { version: 1, tags: clean };
+    const list = Array.isArray(j.list) ? Array.from(new Set(j.list.filter((t) => typeof t === 'string' && t))) : [];
+    tagsData = { version: 1, tags: clean, list: list };
   } catch (e) {
     if (e.status === 409 && /not_found/.test(e.summary || '')) {
-      tagsData = { version: 1, tags: {} };
+      tagsData = { version: 1, tags: {}, list: [] };
     } else {
       throw e;
     }
@@ -613,7 +624,7 @@ async function saveTags() {
     e.userMessage = 'タグの記録ファイルが読めない状態なので、壊さないように保存を止めました。';
     throw e;
   }
-  const out = { version: 1, tags: {} };
+  const out = { version: 1, tags: {}, list: (tagsData.list || []).slice() };
   for (const id of Object.keys(tagsData.tags)) {
     if (tagsData.tags[id] && tagsData.tags[id].length) out.tags[id] = tagsData.tags[id];
   }
@@ -625,7 +636,7 @@ function tagsOf(id) {
   return tagsData.tags[id] || [];
 }
 function allTags() {
-  const set = new Set();
+  const set = new Set(tagsData.list || []);
   for (const id of Object.keys(tagsData.tags)) tagsData.tags[id].forEach((t) => set.add(t));
   return Array.from(set).sort((a, b) => a.localeCompare(b, 'ja'));
 }
@@ -1049,6 +1060,78 @@ function vFit() {
   img.style.width = w + 'px';
   img.style.height = h + 'px';
 }
+// 決まった縦横の比で、画面に収まる大きさにする(めくるときの隣の写真用)
+function vFitEl(el, r) {
+  const W = $('vWrap').clientWidth, H = $('vWrap').clientHeight;
+  if (!r || !W || !H) return;
+  let w = W, h = W / r;
+  if (h > H) { h = H; w = H * r; }
+  el.style.maxWidth = el.style.maxHeight = 'none';
+  el.style.width = w + 'px';
+  el.style.height = h + 'px';
+}
+
+// ===== めくるとき指についてくる =====
+// 今の写真を指に合わせて横に動かし、隣の写真(用意できていればきれいな絵、まだなら縮小画像)を横から出す
+const V_GAP = 24;      // 写真と写真のすきま
+let vSw = null;        // { dir, f, r } いま横に出している隣の写真
+let vSliding = false;  // めくる動きの途中
+function vPeekShow(dir) {
+  const pk = $('vPeek');
+  const f = shown[viewIndex + dir];
+  if (!f) { pk.classList.add('hidden'); vSw = null; return false; }
+  if (!vSw || vSw.dir !== dir) {
+    const c = vCache.get(f.id);
+    const src = (c && c.screen) || thumbs.get(f.id) || '';
+    vSw = { dir: dir, f: f, r: c && c.w ? c.w / c.h : 0 };
+    pk.style.visibility = vSw.r ? '' : 'hidden';
+    pk.src = src;
+    pk.classList.toggle('hidden', !src);
+    if (vSw.r) vFitEl(pk, vSw.r);
+  }
+  return true;
+}
+function vSlideMove(dx) {
+  const img = $('vImg'), pk = $('vPeek');
+  const W = $('vWrap').clientWidth;
+  const dir = dx < 0 ? 1 : -1;
+  const has = vPeekShow(dir);
+  if (!has) dx = dx / 3;   // 端の写真では重くして、それ以上めくれないのがわかるように
+  img.style.transform = 'translateX(' + dx + 'px)';
+  if (has) pk.style.transform = 'translate(calc(-50% + ' + (dx + dir * (W + V_GAP)) + 'px), -50%)';
+}
+function vSlideEnd(go, dir) {
+  const img = $('vImg'), pk = $('vPeek');
+  const W = $('vWrap').clientWidth;
+  vSliding = true;
+  img.classList.add('slideanim'); pk.classList.add('slideanim');
+  if (go) {
+    img.style.transform = 'translateX(' + (-dir * (W + V_GAP)) + 'px)';
+    pk.style.transform = 'translate(-50%, -50%)';
+  } else {
+    img.style.transform = '';
+    pk.style.transform = 'translate(calc(-50% + ' + (dir * (W + V_GAP)) + 'px), -50%)';
+  }
+  setTimeout(async () => {
+    img.classList.remove('slideanim'); pk.classList.remove('slideanim');
+    if (go) {
+      // 真ん中に来た隣の写真をかぶせたまま、下で今の写真を入れ替える
+      img.style.visibility = 'hidden';
+      img.style.transform = '';
+      viewIndex += dir;
+      showViewImage();
+      try { await img.decode(); } catch (e) {}
+      if (img.style.visibility === 'hidden' && vRatio) img.style.visibility = '';
+    } else {
+      img.style.transform = '';
+    }
+    pk.classList.add('hidden');
+    pk.style.transform = '';
+    vSw = null;
+    vSliding = false;
+  }, 230);
+}
+
 // 拡大を始めたら、ぼやけないように元の写真に差し替える
 function vUseFull() {
   const c = vCurrent;
@@ -1405,6 +1488,7 @@ async function saveTagDraft() {
 let tmSort = 'count', tmOpen = null, tmDelArm = null;
 function tagCounts() {
   const c = {};
+  (tagsData.list || []).forEach((t) => { c[t] = 0; });
   for (const id of Object.keys(tagsData.tags)) tagsData.tags[id].forEach((t) => { c[t] = (c[t] || 0) + 1; });
   return c;
 }
@@ -1416,6 +1500,7 @@ function openTagMan() {
   if (tagsBroken) { setStatus('タグの記録ファイルが読めないので、タグは整理できません。', true); return; }
   tmOpen = null; tmDelArm = null;
   $('tmMsg').textContent = ''; $('tmOk').textContent = '';
+  $('tmNewInput').value = '';
   closeSheet('settingsSheet');
   renderTagMan();
   openSheet('tagManSheet');
@@ -1457,7 +1542,7 @@ function renderTagMan() {
       label();
       inp.addEventListener('input', label);
       inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (!rn.disabled) rn.click(); } });
-      del.textContent = tmDelArm === t ? 'もう一度押すと消えます(' + cnt[t] + '枚から外す)' : 'このタグを消す';
+      del.textContent = tmDelArm === t ? (cnt[t] ? 'もう一度押すと消えます(' + cnt[t] + '枚から外す)' : 'もう一度押すと消えます') : 'このタグを消す';
       rn.addEventListener('click', () => tagManApply('rename', t, inp.value.trim()));
       del.addEventListener('click', () => { if (tmDelArm === t) tagManApply('delete', t); else { tmDelArm = t; renderTagMan(); } });
       acts.append(del, rn);
@@ -1471,6 +1556,11 @@ function renderTagMan() {
 }
 async function tagManApply(op, from, to) {
   if (busy) return;
+  if (op === 'create') {
+    if (!from) return;
+    if (from.length > 30) { $('tmMsg').textContent = 'タグは30文字までにしてください。'; return; }
+    if (tagCounts()[from] !== undefined) { $('tmMsg').textContent = '「' + from + '」はもうあります。'; return; }
+  }
   if (op === 'rename' && to.length > 30) { $('tmMsg').textContent = 'タグは30文字までにしてください。'; return; }
   busy = true;
   $('tmMsg').textContent = ''; $('tmOk').textContent = '保存しています…';
@@ -1480,9 +1570,15 @@ async function tagManApply(op, from, to) {
     // ほかの端末で付けたタグを消さないように、書き換える直前に最新の記録を読み直す
     await loadTags();
     if (tagsBroken) { const e = new Error(); e.userMessage = 'タグの記録ファイルが読めない状態なので、壊さないように止めました。'; throw e; }
-    const merged = op === 'rename' && Object.values(tagsData.tags).some((a) => a.includes(to));
+    const merged = op === 'rename' && (Object.values(tagsData.tags).some((a) => a.includes(to)) || tagsData.list.includes(to));
+    // 先に作っておいたタグの名前の一覧も合わせて直す
+    if (op === 'create') { if (!tagsData.list.includes(from)) tagsData.list.push(from); }
+    else if (tagsData.list.includes(from)) {
+      tagsData.list = tagsData.list.filter((x) => x !== from);
+      if (op === 'rename' && !tagsData.list.includes(to)) tagsData.list.push(to);
+    }
     let n = 0;
-    for (const id of Object.keys(tagsData.tags)) {
+    for (const id of (op === 'create' ? [] : Object.keys(tagsData.tags))) {
       const arr = tagsData.tags[id];
       if (!arr.includes(from)) continue;
       n++;
@@ -1494,7 +1590,8 @@ async function tagManApply(op, from, to) {
     if (localOn) localPut('meta', 'tags', tagsData);
     if (filterTag === from) filterTag = op === 'rename' ? to : null;
     tmOpen = op === 'rename' ? to : null; tmDelArm = null;
-    $('tmOk').textContent = op === 'delete' ? '「' + from + '」を消しました(' + n + '枚から外しました)。'
+    if (op === 'create') $('tmNewInput').value = '';
+    $('tmOk').textContent = op === 'create' ? '「' + from + '」を作りました。' : op === 'delete' ? '「' + from + '」を消しました' + (n ? '(' + n + '枚から外しました)。' : '。')
       : merged ? '「' + from + '」を「' + to + '」にまとめました(' + n + '枚)。' : '「' + from + '」を「' + to + '」に変えました(' + n + '枚)。';
     render();
   } catch (e) {
@@ -1801,7 +1898,8 @@ async function loadOffline() {
   const entries = await localGet('meta', listKey(curPath));
   if (!entries) return false;
   const t = await localGet('meta', 'tags');
-  tagsData = t && t.tags ? t : { version: 1, tags: {} };
+  tagsData = t && t.tags ? t : { version: 1, tags: {}, list: [] };
+  if (!Array.isArray(tagsData.list)) tagsData.list = [];
   tagsBroken = false;
   setOffline(true);
   applyEntries(entries);
@@ -2173,6 +2271,9 @@ function wire() {
   $('tmSortCount').addEventListener('click', () => { tmSort = 'count'; renderTagMan(); });
   $('tmSortName').addEventListener('click', () => { tmSort = 'name'; renderTagMan(); });
   $('tmClose').addEventListener('click', () => closeSheet('tagManSheet'));
+  $('tagTopBtn').addEventListener('click', openTagMan);
+  $('tmNewBtn').addEventListener('click', () => tagManApply('create', $('tmNewInput').value.trim()));
+  $('tmNewInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('tmNewBtn').click(); } });
   $('localToggle').addEventListener('click', () => {
     localOn = !localOn;
     store.set('local', localOn ? '1' : '0');
@@ -2212,6 +2313,11 @@ function wire() {
   $('vClose').addEventListener('click', closeViewer);
   $('vImg').addEventListener('load', () => { vFit(); $('vImg').style.visibility = ''; });
   $('vImg').addEventListener('error', () => { $('vImg').style.visibility = ''; });
+  $('vPeek').addEventListener('load', () => {
+    const pk = $('vPeek');
+    if (vSw && !vSw.r && pk.naturalWidth) { vSw.r = pk.naturalWidth / pk.naturalHeight; vFitEl(pk, vSw.r); }
+    pk.style.visibility = '';
+  });
   window.addEventListener('resize', () => vFit());
   $('vPrev').addEventListener('click', () => viewStep(-1));
   $('vNext').addEventListener('click', () => viewStep(1));
@@ -2222,14 +2328,14 @@ function wire() {
   let lastTap = 0, lastTapX = 0, lastTapY = 0, tapTimer = null;
   const dist = (a, b) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
   vw.addEventListener('touchstart', (e) => {
-    if (e.target.closest('button')) { g = null; return; }
+    if (e.target.closest('button') || vSliding) { g = null; return; }
     const t = e.touches;
     if (t.length >= 2) {
       zoomBase();
       g = { mode: 'pinch', d0: dist(t[0], t[1]), s0: zScale, pinched: true,
             m0x: (t[0].clientX + t[1].clientX) / 2, m0y: (t[0].clientY + t[1].clientY) / 2, x0: zX, y0: zY };
     } else if (t.length === 1) {
-      g = { mode: zScale > 1 ? 'pan' : 'swipe', sx: t[0].clientX, sy: t[0].clientY, x0: zX, y0: zY,
+      g = { mode: zScale > 1 ? 'pan' : 'swipe', sx: t[0].clientX, sy: t[0].clientY, x0: zX, y0: zY, lock: null, t0: e.timeStamp,
             pinched: g && g.pinched && e.timeStamp - (g.endAt || 0) < 400 };
     }
   }, { passive: false });
@@ -2248,6 +2354,16 @@ function wire() {
       zX = (mx - cx) - s * px; zY = (my - cy) - s * py;
       zoomClamp();
       zoomApply(false);
+    } else if (g.mode === 'swipe' && t.length === 1 && !g.pinched) {
+      // 横になぞったら写真が指についてくる(縦なら何もしない=下へなぞって閉じる)
+      const dx = t[0].clientX - g.sx, dy = t[0].clientY - g.sy;
+      if (!g.lock && Math.abs(dx) + Math.abs(dy) > 10) g.lock = Math.abs(dx) > Math.abs(dy) ? 'h' : 'v';
+      if (g.lock === 'h') {
+        vSlideMove(dx);
+        // 最後のあたりの速さ(さっと払ったか)を覚えておく
+        g.vx = g.lx !== undefined ? (t[0].clientX - g.lx) / Math.max(16, e.timeStamp - g.lt) : 0;
+        g.lx = t[0].clientX; g.lt = e.timeStamp;
+      }
     } else if (g.mode === 'pan' && t.length === 1) {
       zX = g.x0 + (t[0].clientX - g.sx);
       zY = g.y0 + (t[0].clientY - g.sy);
@@ -2271,10 +2387,18 @@ function wire() {
     if (e.touches.length) return;
     const c = e.changedTouches[0];
     const dx = c.clientX - (g.sx || 0), dy = c.clientY - (g.sy || 0);
-    const mode = g.mode, pinched = g.pinched;
+    const mode = g.mode, pinched = g.pinched, lock = g.lock, vx = g.vx || 0;
     g = null;
     e.preventDefault();   // このあとのクリックや、Safari自体の拡大が動かないようにする
     if (pinched || mode === 'none') return;
+    if (mode === 'swipe' && lock === 'h') {
+      const dir = dx < 0 ? 1 : -1;
+      const W = $('vWrap').clientWidth;
+      // 画面の4分の1以上動かしたか、同じ向きにさっと払ったらめくる
+      const flick = Math.abs(vx) > 0.4 && Math.sign(vx) === -dir && Math.abs(dx) > 20;
+      vSlideEnd(!!shown[viewIndex + dir] && (Math.abs(dx) > W / 4 || flick), dir);
+      return;
+    }
     const isTap = Math.abs(dx) < 10 && Math.abs(dy) < 10;
     if (isTap) {
       const now = e.timeStamp;
@@ -2290,10 +2414,9 @@ function wire() {
       return;
     }
     if (mode !== 'swipe') return;   // 拡大中に動かしたときは、前後に移ったり閉じたりしない
-    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) viewStep(dx < 0 ? 1 : -1);
-    else if (dy > 90 && Math.abs(dy) > Math.abs(dx)) closeViewer();
+    if (dy > 90 && Math.abs(dy) > Math.abs(dx)) closeViewer();
   }, { passive: false });
-  vw.addEventListener('touchcancel', () => { g = null; });
+  vw.addEventListener('touchcancel', () => { if (g && g.lock === 'h') vSlideEnd(false, vSw ? vSw.dir : 1); g = null; });
 
   // マウスのとき:クリックで文字やボタンを出す/消す、ダブルクリックで拡大、ホイールで拡大縮小、拡大中はドラッグで動かす
   let md = null, clickTimer = null;
